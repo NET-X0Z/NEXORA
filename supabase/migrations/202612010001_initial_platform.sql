@@ -208,6 +208,49 @@ with check (
 );
 create policy "membership_delete_self" on public.organization_members for delete to authenticated using (user_id=(select auth.uid()));
 
+-- Atomic organization creation: the caller can only bootstrap their own owner membership.
+create or replace function public.create_organization(p_name text, p_slug text)
+returns uuid
+language plpgsql
+security invoker
+set search_path = ''
+as $
+declare new_org_id uuid;
+begin
+  if (select auth.uid()) is null then
+    raise exception 'Authentication required';
+  end if;
+  insert into public.organizations(name, slug, created_by)
+  values (trim(p_name), lower(trim(p_slug)), (select auth.uid()))
+  returning id into new_org_id;
+  insert into public.organization_members(organization_id, user_id, role)
+  values (new_org_id, (select auth.uid()), 'owner');
+  return new_org_id;
+end;
+$;
+revoke all on function public.create_organization(text,text) from public;
+grant execute on function public.create_organization(text,text) to authenticated;
+
+create policy "task_assignments_select_member" on public.task_assignments for select to authenticated
+using (exists (
+  select 1 from public.tasks t
+  join public.organization_members m on m.organization_id=t.organization_id
+  where t.id=task_id and m.user_id=(select auth.uid())
+));
+create policy "task_assignments_insert_member" on public.task_assignments for insert to authenticated
+with check (exists (
+  select 1 from public.tasks t
+  join public.agents a on a.id=agent_id and a.organization_id=t.organization_id
+  join public.organization_members m on m.organization_id=t.organization_id
+  where t.id=task_id and m.user_id=(select auth.uid())
+));
+create policy "task_assignments_delete_member" on public.task_assignments for delete to authenticated
+using (exists (
+  select 1 from public.tasks t
+  join public.organization_members m on m.organization_id=t.organization_id
+  where t.id=task_id and m.user_id=(select auth.uid())
+));
+
 -- Tenant-owned records can only be accessed by users with a membership row.
 do $$
 declare t text;
