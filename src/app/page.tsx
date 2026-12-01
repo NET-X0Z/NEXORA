@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 const modules = [
   { name: "AI Workforce", detail: "Kelola tim dan karyawan AI.", status: "Dalam persiapan" },
   { name: "Agent Studio", detail: "Rancang agen dengan peran dan kemampuan khusus.", status: "Dalam persiapan" },
@@ -9,7 +11,7 @@ export default function Home() {
   return (
     <main className="shell">
       <header className="topbar">
-        <a className="brand" href="/">NEXORA<span>.</span></a>
+        <Link className="brand" href="/">NEXORA<span>.</span></Link>
         <span className="top-label">AI DIGITAL CIVILIZATION</span>
       </header>
       <section className="hero">
@@ -17,7 +19,7 @@ export default function Home() {
         <h1>Build beyond<br /><span>intelligence.</span></h1>
         <p className="intro">Satu ruang kerja untuk membangun organisasi digital, mengoordinasikan AI agents, dan mengelola pekerjaan secara terstruktur.</p>
         <div className="hero-actions">
-          <a className="primary" href="#modules">Jelajahi platform <span>↗</span></a>
+          <Link className="primary" href="#modules">Jelajahi platform <span>↗</span></Link>
           <span className="version">PROTOTYPE · 0.1.0</span>
         </div>
       </section>
