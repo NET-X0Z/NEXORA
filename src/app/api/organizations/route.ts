@@ -4,12 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export async function POST(request: Request) {
   const supabase = await createClient() as unknown as SupabaseClient;
-
-  // Validate the cookie-backed session with Supabase Auth and use its canonical user ID.
   const { data: authData, error: authError } = await supabase.auth.getUser();
-  const userId = authData.user?.id;
-
-  if (authError || !userId) {
+  if (authError || !authData.user) {
     return NextResponse.json({ error: "Sesi login tidak valid. Silakan login ulang." }, { status: 401 });
   }
 
@@ -35,13 +31,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Nama atau slug tidak valid." }, { status: 400 });
   }
 
-  const { data: organization, error } = await supabase
-    .from("organizations")
-    .insert({ name: name.trim(), slug: slug.toLowerCase(), created_by: userId })
-    .select("id")
-    .single();
+  const { data: organizationId, error } = await supabase.rpc(
+    "create_organization_for_current_user",
+    { p_name: name.trim(), p_slug: slug.toLowerCase() }
+  );
 
-  if (error || !organization) {
+  if (error || !organizationId) {
     const duplicate = error?.code === "23505";
     return NextResponse.json(
       { error: duplicate ? "Slug sudah digunakan. Ganti nama organisasi." : error?.message ?? "Gagal membuat organisasi." },
@@ -49,6 +44,5 @@ export async function POST(request: Request) {
     );
   }
 
-  // The database trigger atomically adds the creator as the organization owner.
-  return NextResponse.json({ id: organization.id }, { status: 201 });
+  return NextResponse.json({ id: organizationId }, { status: 201 });
 }
