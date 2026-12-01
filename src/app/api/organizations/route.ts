@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 export async function POST(request: Request) {
-  const supabase = await createClient();
+  const supabase = await createClient() as unknown as SupabaseClient;
   const { data, error: authError } = await supabase.auth.getClaims();
   const userId = typeof data?.claims?.sub === "string" ? data.claims.sub : "";
   if (authError || !userId) {
