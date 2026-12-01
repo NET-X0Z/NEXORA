@@ -27,7 +27,7 @@ export default function TeamOrchestrator({
         body: JSON.stringify({ organizationId, input: input.trim() })
       });
       const data = await response.json() as { error?: string; output?: string };
-      if (!response.ok) throw new Error(data.error ?? "Kolaborasi agent gagal dijalankan.");
+      if (!response.ok) throw new Error(data.output ?? data.error ?? "Kolaborasi agent gagal dijalankan.");
       setResult(data.output ?? "Simulasi selesai.");
       setInput("");
     } catch (caught) {
@@ -42,8 +42,9 @@ export default function TeamOrchestrator({
       <span className="eyebrow">MULTI-AGENT ORCHESTRATION</span>
       <h3>Jalankan kolaborasi tim</h3>
       <p className="panel-copy">
-        Sistem menugaskan maksimal 3 agent aktif secara berurutan, mengirim handoff,
-        menyimpan setiap run, lalu mengevaluasi hasil simulasi. Tidak ada aksi eksternal.
+        Analyzer → Planner → Researcher → Executor → Reviewer → Evaluator.
+        Minimal 2 AI employee aktif. Mesin saat ini menggunakan simulasi lokal terstruktur,
+        tanpa API AI berbayar atau aksi eksternal.
       </p>
       <form className="stack-form" onSubmit={runTeam}>
         <label>
@@ -55,7 +56,7 @@ export default function TeamOrchestrator({
             minLength={3}
             value={input}
             onChange={(event) => setInput(event.target.value)}
-            placeholder="Contoh: Buat rencana peluncuran produk digital, bagi pekerjaan riset, perencanaan, dan pemeriksaan."
+            placeholder="Contoh: Buat konsep video edukasi tentang keamanan jaringan untuk pelajar SMK."
           />
         </label>
         <button className="primary" disabled={busy || !organizationId || activeAgentCount < 2 || input.trim().length < 3}>
