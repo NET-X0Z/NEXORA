@@ -3,6 +3,7 @@ import { useCallback,useEffect,useMemo,useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import type { Tables } from "@/types/database";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 type Org=Pick<Tables<"organizations">,"id"|"name"|"slug">;
 type Agent=Pick<Tables<"agents">,"id"|"name"|"role_title"|"instructions"|"status"|"provider"|"model">;
@@ -14,7 +15,7 @@ const nav:Array<{id:Tab;label:string}>=[{id:"overview",label:"Overview"},{id:"or
 const slugify=(s:string)=>s.toLowerCase().trim().normalize("NFKD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,55);
 
 export default function Workspace({email,userId}:{email:string;userId:string}){
- const db=useMemo(()=>createClient(),[]);
+ const db=useMemo(()=>createClient() as unknown as SupabaseClient,[]);
  const [tab,setTab]=useState<Tab>("overview"),[orgs,setOrgs]=useState<Org[]>([]),[orgId,setOrgId]=useState("");
  const [agents,setAgents]=useState<Agent[]>([]),[projects,setProjects]=useState<Project[]>([]),[tasks,setTasks]=useState<Task[]>([]),[flows,setFlows]=useState<Workflow[]>([]);
  const [busy,setBusy]=useState(false),[notice,setNotice]=useState("");
