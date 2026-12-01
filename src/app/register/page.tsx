@@ -12,7 +12,7 @@ export default function RegisterPage() {
     event.preventDefault(); setBusy(true); setMessage("");
     try {
       const supabase=createClient();
-      const {data,error}=await supabase.auth.signUp({email,password,options:{data:{display_name:name}}});
+      const {data,error}=await supabase.auth.signUp({email,password,options:{data:{display_name:name},emailRedirectTo:`${window.location.origin}/auth/confirm`}});
       if(error) throw error;
       setMessage(data.session?"Akun berhasil dibuat. Silakan masuk.":"Pendaftaran berhasil. Periksa email untuk verifikasi jika diwajibkan.");
     } catch(error) { setMessage(error instanceof Error?error.message:"Pendaftaran gagal."); }
