@@ -2,24 +2,41 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 
+type MembershipRow = {
+  organization_id: string;
+  role: "owner" | "admin" | "manager" | "member";
+};
+
+type OrganizationRow = {
+  id: string;
+  name: string;
+};
+
 export default async function DashboardPage() {
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getClaims();
   if (error || !data?.claims) redirect("/login");
 
   const email = typeof data.claims.email === "string" ? data.claims.email : "Account";
-  const { data: memberships } = await supabase
+  const membershipResult = await supabase
     .from("organization_members")
     .select("organization_id, role")
     .limit(20);
 
-  const organizationIds = memberships?.map((membership) => membership.organization_id) ?? [];
-  const { data: organizations } = organizationIds.length
-    ? await supabase.from("organizations").select("id, name").in("id", organizationIds)
-    : { data: [] };
+  const memberships = (membershipResult.data ?? []) as unknown as MembershipRow[];
+  const organizationIds = memberships.map((membership) => membership.organization_id);
+
+  let organizations: OrganizationRow[] = [];
+  if (organizationIds.length > 0) {
+    const organizationResult = await supabase
+      .from("organizations")
+      .select("id, name")
+      .in("id", organizationIds);
+    organizations = (organizationResult.data ?? []) as unknown as OrganizationRow[];
+  }
 
   const organizationNames = new Map(
-    (organizations ?? []).map((organization) => [organization.id, organization.name])
+    organizations.map((organization) => [organization.id, organization.name])
   );
 
   return (
@@ -37,7 +54,7 @@ export default async function DashboardPage() {
         <div className="section-heading">
           <div><p className="eyebrow">YOUR WORKSPACES</p><h2>Organizations</h2></div>
         </div>
-        {!memberships?.length ? (
+        {memberships.length === 0 ? (
           <article className="module-card">
             <h3>Belum ada organisasi</h3>
             <p>Buat organisasi pertama melalui modul organisasi yang akan diaktifkan pada tahap berikutnya.</p>
