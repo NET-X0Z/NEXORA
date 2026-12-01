@@ -10,8 +10,17 @@ export default async function DashboardPage() {
   const email = typeof data.claims.email === "string" ? data.claims.email : "Account";
   const { data: memberships } = await supabase
     .from("organization_members")
-    .select("organization_id, role, organizations(name,slug)")
+    .select("organization_id, role")
     .limit(20);
+
+  const organizationIds = memberships?.map((membership) => membership.organization_id) ?? [];
+  const { data: organizations } = organizationIds.length
+    ? await supabase.from("organizations").select("id, name").in("id", organizationIds)
+    : { data: [] };
+
+  const organizationNames = new Map(
+    (organizations ?? []).map((organization) => [organization.id, organization.name])
+  );
 
   return (
     <main className="dashboard-shell">
@@ -37,7 +46,7 @@ export default async function DashboardPage() {
           <div className="grid">
             {memberships.map((membership) => (
               <article className="module-card" key={membership.organization_id}>
-                <h3>{membership.organizations?.name ?? "Organization"}</h3>
+                <h3>{organizationNames.get(membership.organization_id) ?? "Organization"}</h3>
                 <p>Role: {membership.role}</p>
               </article>
             ))}
