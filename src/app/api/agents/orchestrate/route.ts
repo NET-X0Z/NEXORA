@@ -102,21 +102,18 @@ export async function POST(request: Request) {
     const agent = agents[index];
     const nextAgent = agents[index + 1];
 
-    const handoffContent = index === 0
-      ? `Task baru diterima. Instruksi pengguna: ${requestText}`
-      : `Handoff dari agent sebelumnya. Ringkasan hasil sebelumnya:\n${previousOutput.slice(0, 5000)}\n\nLanjutkan pekerjaan sesuai peranmu.`;
-
-    const { error: messageError } = await supabase.from("agent_messages").insert({
-      organization_id: organizationId,
-      task_id: task.id,
-      sender_agent_id: index === 0 ? null : agents[index - 1].id,
-      recipient_agent_id: agent.id,
-      content: handoffContent.slice(0, 6000)
-    });
-
-    if (messageError) {
-      failed = true;
-      break;
+    if (index === 0) {
+      const { error: messageError } = await supabase.from("agent_messages").insert({
+        organization_id: organizationId,
+        task_id: task.id,
+        sender_agent_id: null,
+        recipient_agent_id: agent.id,
+        content: `Task baru diterima. Instruksi pengguna: ${requestText}`.slice(0, 6000)
+      });
+      if (messageError) {
+        failed = true;
+        break;
+      }
     }
 
     const runInput = index === 0
