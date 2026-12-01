@@ -188,7 +188,7 @@ export async function POST(request: Request) {
     "",
     "Batasan: seluruh keluaran dibuat oleh aturan simulasi lokal. Ini bukan respons model AI, bukan hasil riset web, dan bukan validasi fakta oleh ahli.",
     ...(failure ? [`Kegagalan proses: ${failure}`] : [])
-  ].join("\\n").slice(0, 18000);
+  ].join("\n").slice(0, 18000);
 
   await supabase.from("tasks").update({
     status, updated_at: new Date().toISOString(),
