@@ -100,7 +100,6 @@ export async function POST(request: Request) {
   const outputs: Record<string, string> = { research: researchOutput, execute: executionOutput, review: review.output };
   const completed: Array<{ id: string; title: string; agentName: string; runId: string; output: string }> = [];
   let failure: string | null = null;
-  let previousAgentId: string | null = null;
 
   const { error: initialMessageError } = await supabase.from("agent_messages").insert({
     organization_id: organizationId, task_id: task.id, sender_agent_id: null,
@@ -141,7 +140,6 @@ export async function POST(request: Request) {
     }
 
     completed.push({ id: stage.id, title: stage.title, agentName: stage.agent.name, runId: run.id, output });
-    previousAgentId = stage.agent.id;
     const nextStage = stages[completed.length];
     if (nextStage) {
       const { error: handoffError } = await supabase.from("agent_messages").insert({
