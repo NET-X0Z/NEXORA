@@ -4,10 +4,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export async function POST(request: Request) {
   const supabase = await createClient() as unknown as SupabaseClient;
-  const { data, error: authError } = await supabase.auth.getClaims();
-  const userId = typeof data?.claims?.sub === "string" ? data.claims.sub : "";
+
+  // Validate the cookie-backed session with Supabase Auth and use its canonical user ID.
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  const userId = authData.user?.id;
+
   if (authError || !userId) {
-    return NextResponse.json({ error: "Login diperlukan." }, { status: 401 });
+    return NextResponse.json({ error: "Sesi login tidak valid. Silakan login ulang." }, { status: 401 });
   }
 
   let body: unknown;
@@ -16,6 +19,7 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "Format request tidak valid." }, { status: 400 });
   }
+
   if (!body || typeof body !== "object" || !("name" in body) || !("slug" in body)) {
     return NextResponse.json({ error: "Nama dan slug wajib diisi." }, { status: 400 });
   }
@@ -33,7 +37,7 @@ export async function POST(request: Request) {
 
   const { data: organization, error } = await supabase
     .from("organizations")
-    .insert({ name: name.trim(), slug, created_by: userId })
+    .insert({ name: name.trim(), slug: slug.toLowerCase(), created_by: userId })
     .select("id")
     .single();
 
