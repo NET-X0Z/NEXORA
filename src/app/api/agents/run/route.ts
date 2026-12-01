@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { runMockAgent } from "@/modules/ai-providers/mock";
 export const dynamic="force-dynamic";
 export async function POST(request:Request){
- const supabase=await createClient();const {data:auth,error}=await supabase.auth.getClaims();const userId=typeof auth?.claims?.sub==="string"?auth.claims.sub:"";
+ const supabase=await createClient() as unknown as SupabaseClient;const {data:auth,error}=await supabase.auth.getClaims();const userId=typeof auth?.claims?.sub==="string"?auth.claims.sub:"";
  if(error||!userId)return NextResponse.json({error:"Authentication required."},{status:401});
  let body:unknown;try{body=await request.json();}catch{return NextResponse.json({error:"Request tidak valid."},{status:400});}
  if(!body||typeof body!=="object"||!("agentId" in body)||!("input" in body))return NextResponse.json({error:"Agent dan input wajib diisi."},{status:400});
