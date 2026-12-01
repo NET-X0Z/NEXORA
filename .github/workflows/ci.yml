@@ -24,3 +24,6 @@ jobs:
         run: npm run lint
       - name: Build
         run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://xfqzhpavzutmalpcbvru.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_WwqYtakNh2i8BR5Au9Ls-A_LxMMnYdO
