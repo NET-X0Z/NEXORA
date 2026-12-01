@@ -200,12 +200,7 @@ create policy "organization_update_creator" on public.organizations for update t
 using (created_by=(select auth.uid())) with check (created_by=(select auth.uid()));
 
 create policy "membership_select_self" on public.organization_members for select to authenticated using (user_id=(select auth.uid()));
-create policy "membership_insert_owner_bootstrap" on public.organization_members for insert to authenticated
-with check (
-  user_id=(select auth.uid())
-  and role='owner'
-  and exists (select 1 from public.organizations o where o.id=organization_id and o.created_by=(select auth.uid()))
-);
+-- Memberships are created only by the guarded private RPC below; users cannot self-join arbitrary tenants.
 create policy "membership_delete_self" on public.organization_members for delete to authenticated using (user_id=(select auth.uid()));
 
 -- Atomic organization creation: the caller can only bootstrap their own owner membership.
