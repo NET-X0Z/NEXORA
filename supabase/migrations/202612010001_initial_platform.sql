@@ -203,17 +203,29 @@ create policy "membership_select_self" on public.organization_members for select
 -- Memberships are created only by the guarded private RPC below; users cannot self-join arbitrary tenants.
 create policy "membership_delete_self" on public.organization_members for delete to authenticated using (user_id=(select auth.uid()));
 
--- Atomic organization creation: the caller can only bootstrap their own owner membership.
-create or replace function public.create_organization(p_name text, p_slug text)
+-- Private schema is not exposed through the Data API. This narrowly-scoped
+-- SECURITY DEFINER function verifies the authenticated user and creates the
+-- organization and owner membership atomically.
+create schema if not exists private;
+revoke all on schema private from public;
+grant usage on schema private to authenticated;
+
+create or replace function private.create_organization(p_name text, p_slug text)
 returns uuid
 language plpgsql
-security invoker
+security definer
 set search_path = ''
-as $
+as $function$
 declare new_org_id uuid;
 begin
   if (select auth.uid()) is null then
     raise exception 'Authentication required';
+  end if;
+  if char_length(trim(p_name)) not between 2 and 80 then
+    raise exception 'Organization name must be 2-80 characters';
+  end if;
+  if lower(trim(p_slug)) !~ '^[a-z0-9-]{2,60}$' then
+    raise exception 'Invalid organization slug';
   end if;
   insert into public.organizations(name, slug, created_by)
   values (trim(p_name), lower(trim(p_slug)), (select auth.uid()))
@@ -222,9 +234,9 @@ begin
   values (new_org_id, (select auth.uid()), 'owner');
   return new_org_id;
 end;
-$;
-revoke all on function public.create_organization(text,text) from public;
-grant execute on function public.create_organization(text,text) to authenticated;
+$function$;
+revoke all on function private.create_organization(text,text) from public;
+grant execute on function private.create_organization(text,text) to authenticated;
 
 create policy "task_assignments_select_member" on public.task_assignments for select to authenticated
 using (exists (
