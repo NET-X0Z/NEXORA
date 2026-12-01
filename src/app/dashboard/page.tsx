@@ -2,6 +2,8 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 
+export const dynamic = "force-dynamic";
+
 type MembershipRow = {
   organization_id: string;
   role: "owner" | "admin" | "manager" | "member";
