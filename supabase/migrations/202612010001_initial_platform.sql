@@ -200,7 +200,12 @@ create policy "organization_update_creator" on public.organizations for update t
 using (created_by=(select auth.uid())) with check (created_by=(select auth.uid()));
 
 create policy "membership_select_self" on public.organization_members for select to authenticated using (user_id=(select auth.uid()));
-create policy "membership_insert_self" on public.organization_members for insert to authenticated with check (user_id=(select auth.uid()));
+create policy "membership_insert_owner_bootstrap" on public.organization_members for insert to authenticated
+with check (
+  user_id=(select auth.uid())
+  and role='owner'
+  and exists (select 1 from public.organizations o where o.id=organization_id and o.created_by=(select auth.uid()))
+);
 create policy "membership_delete_self" on public.organization_members for delete to authenticated using (user_id=(select auth.uid()));
 
 -- Tenant-owned records can only be accessed by users with a membership row.
@@ -208,10 +213,10 @@ do $$
 declare t text;
 begin
   foreach t in array array['departments','agents','projects','tasks','agent_runs','agent_messages','knowledge_documents','workflows','approvals','audit_logs','usage_records'] loop
-    execute format('create policy %I on public.%I for select to authenticated using (exists (select 1 from public.organization_members m where m.organization_id = organization_id and m.user_id = (select auth.uid())))', t || '_select_member', t);
-    execute format('create policy %I on public.%I for insert to authenticated with check (exists (select 1 from public.organization_members m where m.organization_id = organization_id and m.user_id = (select auth.uid())))', t || '_insert_member', t);
-    execute format('create policy %I on public.%I for update to authenticated using (exists (select 1 from public.organization_members m where m.organization_id = organization_id and m.user_id = (select auth.uid()))) with check (exists (select 1 from public.organization_members m where m.organization_id = organization_id and m.user_id = (select auth.uid())))', t || '_update_member', t);
-    execute format('create policy %I on public.%I for delete to authenticated using (exists (select 1 from public.organization_members m where m.organization_id = organization_id and m.user_id = (select auth.uid())))', t || '_delete_member', t);
+    execute format('create policy %I on public.%I for select to authenticated using (exists (select 1 from public.organization_members m where m.organization_id = %I.organization_id and m.user_id = (select auth.uid())))', t || '_select_member', t, t);
+    execute format('create policy %I on public.%I for insert to authenticated with check (exists (select 1 from public.organization_members m where m.organization_id = %I.organization_id and m.user_id = (select auth.uid())))', t || '_insert_member', t, t);
+    execute format('create policy %I on public.%I for update to authenticated using (exists (select 1 from public.organization_members m where m.organization_id = %I.organization_id and m.user_id = (select auth.uid()))) with check (exists (select 1 from public.organization_members m where m.organization_id = %I.organization_id and m.user_id = (select auth.uid())))', t || '_update_member', t, t);
+    execute format('create policy %I on public.%I for delete to authenticated using (exists (select 1 from public.organization_members m where m.organization_id = %I.organization_id and m.user_id = (select auth.uid())))', t || '_delete_member', t, t);
   end loop;
 end $$;
 
