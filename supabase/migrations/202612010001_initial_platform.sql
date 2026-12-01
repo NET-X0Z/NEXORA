@@ -272,16 +272,26 @@ end $$;
 
 -- A new user receives a private profile row; no user-editable metadata is used for authorization.
 create or replace function public.handle_new_user()
-returns trigger language plpgsql security invoker set search_path = ''
-as $$
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
 begin
   insert into public.profiles (id, display_name)
   values (new.id, coalesce(new.raw_user_meta_data ->> 'display_name',''));
   return new;
 end;
-$$;
+$;
+revoke all on function public.handle_new_user() from public, anon, authenticated;
 
 create trigger on_auth_user_created
 after insert on auth.users
 for each row execute procedure public.handle_new_user();
+
+-- Explicit Data API grants; RLS remains the row-level authorization boundary.
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+revoke all on all tables in schema public from anon;
+revoke all on all sequences in schema public from anon;
 
