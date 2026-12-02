@@ -1,6 +1,6 @@
 export type AIProviderStatus =
   | { configured: false; provider: "mock"; model: "structured-local-v2" }
-  | { configured: true; provider: "openai-compatible"; model: string };
+  | { configured: true; provider: "cloudflare-workers-ai" | "openai-compatible"; model: string };
 
 export type AIMessage = { role: "system" | "user"; content: string };
 
@@ -11,33 +11,51 @@ const TIMEOUT_MS = 7000;
 function getConfig() {
   if (process.env.NEXORA_AI_ENABLED !== "true") return null;
 
-  const baseUrl = process.env.NEXORA_AI_BASE_URL?.trim();
-  const apiKey = process.env.NEXORA_AI_API_KEY?.trim();
-  const model = process.env.NEXORA_AI_MODEL?.trim();
+  const provider = process.env.NEXORA_AI_PROVIDER?.trim() || "openai-compatible";
+  const model = process.env.NEXORA_AI_MODEL?.trim() ||
+    (provider === "cloudflare-workers-ai" ? "@cf/zai-org/glm-4.7-flash" : "");
 
-  if (!baseUrl || !apiKey || !model) {
-    throw new Error("Konfigurasi AI belum lengkap. Isi NEXORA_AI_BASE_URL, NEXORA_AI_API_KEY, dan NEXORA_AI_MODEL.");
+  let baseUrl = "";
+  let apiKey = "";
+
+  if (provider === "cloudflare-workers-ai") {
+    const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+    apiKey = process.env.CLOUDFLARE_API_TOKEN?.trim() || "";
+    if (!accountId || !apiKey || !model) {
+      throw new Error("Cloudflare Workers AI belum dikonfigurasi. Periksa CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, dan NEXORA_AI_MODEL.");
+    }
+    if (!/^[a-f0-9]{32}$/i.test(accountId)) {
+      throw new Error("CLOUDFLARE_ACCOUNT_ID tidak valid.");
+    }
+    baseUrl = `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`;
+  } else if (provider === "openai-compatible") {
+    baseUrl = process.env.NEXORA_AI_BASE_URL?.trim() || "";
+    apiKey = process.env.NEXORA_AI_API_KEY?.trim() || "";
+    if (!baseUrl || !apiKey || !model) {
+      throw new Error("Konfigurasi OpenAI-compatible belum lengkap.");
+    }
+  } else {
+    throw new Error("NEXORA_AI_PROVIDER tidak dikenal.");
   }
 
   let parsed: URL;
   try {
     parsed = new URL(baseUrl);
   } catch {
-    throw new Error("NEXORA_AI_BASE_URL bukan URL yang valid.");
+    throw new Error("Endpoint AI bukan URL yang valid.");
   }
 
-  const isLocal = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
-  if (parsed.protocol !== "https:" && !(process.env.NODE_ENV !== "production" && isLocal)) {
-    throw new Error("Endpoint AI harus menggunakan HTTPS di lingkungan production.");
+  if (parsed.protocol !== "https:") {
+    throw new Error("Endpoint AI harus menggunakan HTTPS.");
   }
 
-  return { baseUrl: parsed.toString().replace(/\/$/, ""), apiKey, model };
+  return { provider: provider as "cloudflare-workers-ai" | "openai-compatible", baseUrl: parsed.toString().replace(/\/$/, ""), apiKey, model };
 }
 
 export function getAIProviderStatus(): AIProviderStatus {
   const config = getConfig();
   return config
-    ? { configured: true, provider: "openai-compatible", model: config.model }
+    ? { configured: true, provider: config.provider, model: config.model }
     : { configured: false, provider: "mock", model: "structured-local-v2" };
 }
 
@@ -60,15 +78,15 @@ export async function generateAIText(messages: AIMessage[], remainingMs = TIMEOU
       model: config.model,
       messages,
       temperature: 0.4,
-      max_tokens: MAX_OUTPUT_TOKENS
+      max_tokens: MAX_OUTPUT_TOKENS,
+      stream: false
     }),
     signal: AbortSignal.timeout(Math.max(1000, Math.min(TIMEOUT_MS, remainingMs))),
     cache: "no-store"
   });
 
   if (!response.ok) {
-    const status = response.status;
-    throw new Error("Penyedia AI mengembalikan HTTP " + status + ". Periksa konfigurasi provider dan kuota akun.");
+    throw new Error("Cloud/AI provider mengembalikan HTTP " + response.status + ". Periksa token, akses model, kapasitas, dan kuota akun.");
   }
 
   const payload: unknown = await response.json();
