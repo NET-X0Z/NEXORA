@@ -75,67 +75,89 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: taskError?.message ?? "Gagal membuat task." }, { status: 400 });
   }
 
+  const researchAgent = agents.find((agent) => /research|riset|analyst|analisis/i.test(agent.role_title + " " + agent.name)) ?? agents[0];
+  const executorAgent = agents.find((agent) => agent.id !== researchAgent.id && /executor|writer|content|creator|penulis|pembuat/i.test(agent.role_title + " " + agent.name))
+    ?? agents.find((agent) => agent.id !== researchAgent.id)!;
+  const reviewerAgent = agents.find((agent) =>
+    agent.id !== researchAgent.id && agent.id !== executorAgent.id &&
+    /review|cek|quality|qa|audit|checker/i.test(agent.role_title + " " + agent.name)
+  ) ?? agents.find((agent) => agent.id !== researchAgent.id && agent.id !== executorAgent.id) ?? executorAgent;
+
+  const uniqueAssignments = [...new Map([researchAgent, executorAgent, reviewerAgent].map((agent) => [agent.id, agent])).values()];
   const { error: assignmentError } = await supabase.from("task_assignments").insert(
-    agents.map((agent) => ({ task_id: task.id, agent_id: agent.id }))
+    uniqueAssignments.map((agent) => ({ task_id: task.id, agent_id: agent.id }))
   );
   if (assignmentError) {
     await supabase.from("tasks").update({ status: "failed" }).eq("id", task.id);
     return NextResponse.json({ error: "Gagal menyimpan penugasan agent." }, { status: 400 });
   }
 
-  const researchAgent = agents.find((agent) => /research|riset|analyst|analisis/i.test(agent.role_title + " " + agent.name)) ?? agents[0];
-  const reviewerAgent = [...agents].reverse().find((agent) => /review|cek|quality|qa|audit|checker/i.test(agent.role_title + " " + agent.name) && agent.id !== researchAgent.id)
-    ?? [...agents].reverse().find((agent) => agent.id !== researchAgent.id)!;
-  const executorAgent = agents.find((agent) => agent.id !== researchAgent.id && agent.id !== reviewerAgent.id) ?? null;
-
-  const stages = [
-    { id: "research", title: "Researcher", agent: researchAgent, input: requestText, output: buildResearchBrief(analysis) },
-    ...(executorAgent ? [{ id: "execute", title: "Executor", agent: executorAgent, input: "", output: "" }] : []),
-    { id: "review", title: "Reviewer", agent: reviewerAgent, input: "", output: "" }
-  ];
-
-  const researchOutput = stages[0].output;
+  const researchOutput = buildResearchBrief(analysis);
   const executionOutput = buildExecutionDraft(analysis, researchOutput);
   const review = reviewExecutionDraft(analysis, executionOutput);
   const outputs: Record<string, string> = { research: researchOutput, execute: executionOutput, review: review.output };
+  const stages = [
+    { id: "research", title: "Researcher", agent: researchAgent, input: requestText },
+    { id: "execute", title: "Executor", agent: executorAgent, input: "Analisis dan rencana:\n" + JSON.stringify({ analysis, plan }) + "\n\nHasil Researcher:\n" + researchOutput },
+    { id: "review", title: "Reviewer", agent: reviewerAgent, input: "Draf Executor:\n" + executionOutput + "\n\nKriteria evaluasi:\n" + analysis.acceptanceCriteria.join("\n") }
+  ];
+
   const completed: Array<{ id: string; title: string; agentName: string; runId: string; output: string }> = [];
   let failure: string | null = null;
 
   const { error: initialMessageError } = await supabase.from("agent_messages").insert({
-    organization_id: organizationId, task_id: task.id, sender_agent_id: null,
+    organization_id: organizationId,
+    task_id: task.id,
+    sender_agent_id: null,
     recipient_agent_id: researchAgent.id,
-    content: `Task baru. Tahap Analyzer: ${analysis.category}. Tujuan: ${analysis.objective}`.slice(0, 6000)
+    content: "Task baru. Tahap Analyzer: " + analysis.category + ". Tujuan: " + analysis.objective
   });
   if (initialMessageError) failure = "Gagal membuat pesan awal.";
 
   for (const stage of stages) {
     if (failure) break;
-    const stageInput = stage.id === "research" ? requestText :
-      stage.id === "execute" ? `Analisis dan rencana:\n${JSON.stringify({ analysis, plan })}\n\nHasil Researcher:\n${researchOutput}` :
-      `Draf Executor:\n${executionOutput}\n\nKriteria evaluasi:\n${analysis.acceptanceCriteria.join("\n")}`;
-
     const { data: run, error: runError } = await supabase.from("agent_runs").insert({
-      organization_id: organizationId, task_id: task.id, agent_id: stage.agent.id,
+      organization_id: organizationId,
+      task_id: task.id,
+      agent_id: stage.agent.id,
       status: "running",
-      input: { stage: stage.id, text: stageInput.slice(0, 8000), sequence: completed.length + 1, total_stages: stages.length },
+      input: {
+        stage: stage.id,
+        role: stage.title,
+        text: stage.input.slice(0, 8000),
+        sequence: completed.length + 1,
+        total_stages: stages.length,
+        execution_mode: "local-rule-based-simulation"
+      },
       started_at: new Date().toISOString()
     }).select("id").single();
 
     if (runError || !run) {
-      failure = `Gagal memulai tahap ${stage.title}.`;
+      failure = "Gagal memulai tahap " + stage.title + ".";
       break;
     }
 
     const output = outputs[stage.id];
     const { error: updateRunError } = await supabase.from("agent_runs").update({
       status: "succeeded",
-      output: { text: output, provider: "mock", model: "structured-local-v1", stage: stage.id, sequence: completed.length + 1 },
+      output: {
+        text: output,
+        provider: "mock",
+        model: "structured-local-v2",
+        stage: stage.id,
+        sequence: completed.length + 1,
+        execution_mode: "local-rule-based-simulation"
+      },
       finished_at: new Date().toISOString()
     }).eq("id", run.id);
 
     if (updateRunError) {
-      await supabase.from("agent_runs").update({ status: "failed", error_message: "Gagal menyimpan output tahap.", finished_at: new Date().toISOString() }).eq("id", run.id);
-      failure = `Gagal menyimpan hasil tahap ${stage.title}.`;
+      await supabase.from("agent_runs").update({
+        status: "failed",
+        error_message: "Gagal menyimpan output tahap.",
+        finished_at: new Date().toISOString()
+      }).eq("id", run.id);
+      failure = "Gagal menyimpan hasil tahap " + stage.title + ".";
       break;
     }
 
@@ -143,9 +165,11 @@ export async function POST(request: Request) {
     const nextStage = stages[completed.length];
     if (nextStage) {
       const { error: handoffError } = await supabase.from("agent_messages").insert({
-        organization_id: organizationId, task_id: task.id, sender_agent_id: stage.agent.id,
+        organization_id: organizationId,
+        task_id: task.id,
+        sender_agent_id: stage.agent.id,
         recipient_agent_id: nextStage.agent.id,
-        content: `HANDOFF ${stage.title} → ${nextStage.title}\\n${output.slice(0, 5500)}`
+        content: "HANDOFF " + stage.title + " → " + nextStage.title + "\n" + output.slice(0, 5500)
       });
       if (handoffError) { failure = "Gagal menyimpan pesan handoff."; break; }
     }
@@ -153,22 +177,23 @@ export async function POST(request: Request) {
 
   const allStagesCompleted = !failure && completed.length === stages.length;
   const evaluated = allStagesCompleted && review.passed;
-  const status = evaluated ? "completed" : "failed";
+  const status = failure ? "failed" : evaluated ? "completed" : "review";
   const finalOutput = [
     "NEXORA — STRUCTURED TEAM ORCHESTRATION",
     "",
-    `Status: ${evaluated ? "LULUS PEMERIKSAAN STRUKTUR" : "PERLU DITINJAU"}`,
-    `Kategori: ${analysis.category}`,
-    `Task ID: ${task.id}`,
-    `Agent run tersimpan: ${completed.length}/${stages.length}`,
-    `Skor pemeriksaan: ${review.score}/100`,
+    "Status: " + (evaluated ? "LULUS PEMERIKSAAN" : failure ? "GAGAL DIPROSES" : "PERLU DITINJAU"),
+    "Kategori: " + analysis.category,
+    "Task ID: " + task.id,
+    "Agent run tersimpan: " + completed.length + "/" + stages.length,
+    "Skor pemeriksaan aturan: " + review.score + "/100",
     "",
     "1. ANALYZER",
-    `Tujuan: ${analysis.objective}`,
-    `Keluaran yang dibutuhkan: ${analysis.deliverables.join("; ")}`,
+    "Tujuan: " + analysis.objective,
+    "Keluaran yang dibutuhkan: " + analysis.deliverables.join("; "),
+    ...(analysis.video ? ["Durasi target: " + analysis.video.durationSeconds + " detik", "Jumlah adegan target: " + analysis.video.sceneCount] : []),
     "",
     "2. PLANNER",
-    ...plan.steps.map((step, index) => `${index + 1}. ${step.role}: ${step.goal} — Output: ${step.output}`),
+    ...plan.steps.map((step, index) => (index + 1) + ". " + step.role + ": " + step.goal + " — Output: " + step.output),
     "",
     "3. RESEARCHER",
     researchOutput,
@@ -180,32 +205,51 @@ export async function POST(request: Request) {
     review.output,
     "",
     "6. FINAL EVALUATOR",
-    `Keputusan: ${evaluated ? "LULUS PEMERIKSAAN STRUKTUR" : "PERLU DITINJAU"}`,
-    `Skor: ${review.score}/100`,
+    "Keputusan: " + (evaluated ? "LULUS PEMERIKSAAN" : failure ? "GAGAL DIPROSES" : "PERLU DITINJAU"),
+    "Skor pemeriksaan aturan: " + review.score + "/100",
     "",
     "RIWAYAT AGENT RUN",
-    ...completed.map((item, index) => `${index + 1}. ${item.title} — ${item.agentName} — Run ID: ${item.runId}`),
+    ...completed.map((item, index) => (index + 1) + ". " + item.title + " — " + item.agentName + " — Run ID: " + item.runId),
     "",
-    "Batasan: seluruh keluaran dibuat oleh aturan simulasi lokal. Ini bukan respons model AI, bukan hasil riset web, dan bukan validasi fakta oleh ahli.",
-    ...(failure ? [`Kegagalan proses: ${failure}`] : [])
+    "Mode eksekusi: simulasi lokal berbasis aturan. Setiap tahap dicatat sebagai agent run, tetapi belum menggunakan penalaran model AI atau instruksi agent secara dinamis.",
+    "Batasan: bukan hasil riset web dan bukan validasi fakta oleh ahli.",
+    ...(failure ? ["Kegagalan proses: " + failure] : [])
   ].join("\n").slice(0, 18000);
 
-  await supabase.from("tasks").update({
-    status, updated_at: new Date().toISOString(),
-    description: `${requestText}\n\n--- HASIL ORKESTRASI ---\n${finalOutput.slice(0, 7000)}`
+  const { error: taskUpdateError } = await supabase.from("tasks").update({
+    status,
+    updated_at: new Date().toISOString(),
+    description: (requestText + "\n\n--- HASIL ORKESTRASI ---\n" + finalOutput).slice(0, 12000)
   }).eq("id", task.id);
 
   await supabase.from("audit_logs").insert({
-    organization_id: organizationId, actor_id: userId,
+    organization_id: organizationId,
+    actor_id: userId,
     action: evaluated ? "orchestration.structured.completed" : "orchestration.structured.review_required",
-    resource_type: "task", resource_id: task.id,
-    metadata: { provider: "mock", engine: "structured-local-v1", category: analysis.category, agent_count: agents.length, completed_stages: completed.length, review_score: review.score, evaluation_passed: evaluated }
+    resource_type: "task",
+    resource_id: task.id,
+    metadata: {
+      provider: "mock",
+      engine: "structured-local-v2",
+      category: analysis.category,
+      agent_count: uniqueAssignments.length,
+      completed_stages: completed.length,
+      review_score: review.score,
+      evaluation_passed: evaluated,
+      task_update_failed: Boolean(taskUpdateError)
+    }
   });
 
   return NextResponse.json({
-    taskId: task.id, status, provider: "mock", engine: "structured-local-v1",
+    taskId: task.id,
+    status: taskUpdateError ? "persistence_warning" : status,
+    provider: "mock",
+    engine: "structured-local-v2",
     evaluation: evaluated ? "passed" : "review_required",
-    reviewScore: review.score, completedStages: completed.length, totalStages: stages.length,
-    output: finalOutput
+    reviewScore: review.score,
+    completedStages: completed.length,
+    totalStages: stages.length,
+    output: finalOutput,
+    ...(taskUpdateError ? { warning: "Hasil berjalan, tetapi pembaruan ringkasan task gagal disimpan." } : {})
   }, { status: allStagesCompleted ? 200 : 500 });
 }
