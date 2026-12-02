@@ -87,7 +87,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Gagal menyimpan penugasan agent." }, { status: 400 });
   }
 
-  let intelligence;
+  let intelligence: Awaited<ReturnType<typeof runIntelligentPipeline>>;
   try {
     intelligence = await runIntelligentPipeline({
       task: requestText,
@@ -134,7 +134,7 @@ export async function POST(request: Request) {
         text: stage.input.slice(0, 8000),
         sequence: completed.length + 1,
         total_stages: stages.length,
-        execution_mode: "local-rule-based-simulation"
+        execution_mode: intelligence.provider === "mock" ? "local-rule-based-simulation" : "model-backed"
       },
       started_at: new Date().toISOString()
     }).select("id").single();
@@ -253,8 +253,8 @@ export async function POST(request: Request) {
   return NextResponse.json({
     taskId: task.id,
     status: taskUpdateError ? "persistence_warning" : status,
-    provider: "mock",
-    engine: "structured-local-v2",
+    provider: intelligence.provider,
+    engine: intelligence.model,
     evaluation: evaluated ? "passed" : "review_required",
     reviewScore: review.score,
     completedStages: completed.length,
