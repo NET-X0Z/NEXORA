@@ -43,9 +43,9 @@ export default function TeamOrchestrator({
       <h3>Jalankan kolaborasi tim</h3>
       <p className="panel-copy">
         Analyzer → Planner → Researcher → Executor → Reviewer → Evaluator.
-        Minimal 2 AI employee aktif. Ketiga tahap agent selalu dicatat; jika hanya ada 2 employee,
-        salah satunya menangani dua tahap. Mesin masih berupa simulasi lokal berbasis aturan,
-        tanpa API AI berbayar atau aksi eksternal.
+        Minimal 2 AI employee aktif. Setiap peran menggunakan instruksi agent masing-masing.
+        Jika provider AI server-side dikonfigurasi, tahap menggunakan model AI dan maksimal satu revisi otomatis;
+        jika belum, NEXORA memakai simulasi lokal. Riset web dan aksi eksternal tetap nonaktif.
       </p>
       <form className="stack-form" onSubmit={runTeam}>
         <label>
