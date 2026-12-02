@@ -43,7 +43,8 @@ export default function TeamOrchestrator({
       <h3>Jalankan kolaborasi tim</h3>
       <p className="panel-copy">
         Analyzer → Planner → Researcher → Executor → Reviewer → Evaluator.
-        Minimal 2 AI employee aktif. Mesin saat ini menggunakan simulasi lokal terstruktur,
+        Minimal 2 AI employee aktif. Ketiga tahap agent selalu dicatat; jika hanya ada 2 employee,
+        salah satunya menangani dua tahap. Mesin masih berupa simulasi lokal berbasis aturan,
         tanpa API AI berbayar atau aksi eksternal.
       </p>
       <form className="stack-form" onSubmit={runTeam}>
