@@ -13,7 +13,7 @@ export type IntelligenceResult = {
   researchOutput: string;
   executionOutput: string;
   review: ReturnType<typeof reviewExecutionDraft>;
-  provider: "mock" | "openai-compatible";
+  provider: "mock" | "openai-compatible" | "cloudflare-workers-ai";
   model: string;
   revisionCount: number;
 };
