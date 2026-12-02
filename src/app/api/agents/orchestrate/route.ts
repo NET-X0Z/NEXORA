@@ -1,13 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  analyzeTask,
-  buildExecutionDraft,
-  buildResearchBrief,
-  createTaskPlan,
-  reviewExecutionDraft
-} from "@/modules/orchestration/pipeline";
+import { analyzeTask, createTaskPlan } from "@/modules/orchestration/pipeline";
+import { runIntelligentPipeline } from "@/modules/orchestration/intelligence";
 
 export const dynamic = "force-dynamic";
 
@@ -92,9 +87,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Gagal menyimpan penugasan agent." }, { status: 400 });
   }
 
-  const researchOutput = buildResearchBrief(analysis);
-  const executionOutput = buildExecutionDraft(analysis, researchOutput);
-  const review = reviewExecutionDraft(analysis, executionOutput);
+  let intelligence;
+  try {
+    intelligence = await runIntelligentPipeline({
+      task: requestText,
+      analysis,
+      researcher: researchAgent,
+      executor: executorAgent,
+      reviewer: reviewerAgent
+    });
+  } catch (error) {
+    await supabase.from("tasks").update({ status: "failed" }).eq("id", task.id);
+    const message = error instanceof Error ? error.message : "Penyedia AI gagal memproses tugas.";
+    return NextResponse.json({ error: message }, { status: 502 });
+  }
+  const { researchOutput, executionOutput, review } = intelligence;
   const outputs: Record<string, string> = { research: researchOutput, execute: executionOutput, review: review.output };
   const stages = [
     { id: "research", title: "Researcher", agent: researchAgent, input: requestText },
@@ -142,11 +149,12 @@ export async function POST(request: Request) {
       status: "succeeded",
       output: {
         text: output,
-        provider: "mock",
-        model: "structured-local-v2",
+        provider: intelligence.provider,
+        model: intelligence.model,
         stage: stage.id,
         sequence: completed.length + 1,
-        execution_mode: "local-rule-based-simulation"
+        revision_count: stage.id === "execute" ? intelligence.revisionCount : 0,
+        execution_mode: intelligence.provider === "mock" ? "local-rule-based-simulation" : "model-backed"
       },
       finished_at: new Date().toISOString()
     }).eq("id", run.id);
@@ -211,8 +219,10 @@ export async function POST(request: Request) {
     "RIWAYAT AGENT RUN",
     ...completed.map((item, index) => (index + 1) + ". " + item.title + " — " + item.agentName + " — Run ID: " + item.runId),
     "",
-    "Mode eksekusi: simulasi lokal berbasis aturan. Setiap tahap dicatat sebagai agent run, tetapi belum menggunakan penalaran model AI atau instruksi agent secara dinamis.",
-    "Batasan: bukan hasil riset web dan bukan validasi fakta oleh ahli.",
+    "Mode eksekusi: " + (intelligence.provider === "mock" ? "simulasi lokal berbasis aturan; belum menggunakan model AI." : "model AI melalui provider OpenAI-compatible; riset web dan aksi eksternal tidak diaktifkan."),
+    "Provider: " + intelligence.provider + " | Model: " + intelligence.model,
+    "Revisi otomatis: " + intelligence.revisionCount + " kali (maksimal 1 kali per tugas).",
+    "Batasan: keluaran model tetap perlu diperiksa manusia; bukan validasi fakta oleh ahli.",
     ...(failure ? ["Kegagalan proses: " + failure] : [])
   ].join("\n").slice(0, 18000);
 
@@ -229,8 +239,8 @@ export async function POST(request: Request) {
     resource_type: "task",
     resource_id: task.id,
     metadata: {
-      provider: "mock",
-      engine: "structured-local-v2",
+      provider: intelligence.provider,
+      engine: intelligence.model,
       category: analysis.category,
       agent_count: uniqueAssignments.length,
       completed_stages: completed.length,
