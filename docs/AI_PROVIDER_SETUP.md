@@ -1,29 +1,38 @@
-# Mengaktifkan AI Provider NEXORA
+# Mengaktifkan Cloudflare Workers AI di NEXORA
 
-NEXORA tetap berjalan dalam mode simulasi lokal secara default. Provider eksternal hanya dapat digunakan setelah opt-in eksplisit.
+NEXORA tetap menggunakan Vercel untuk hosting Next.js dan Supabase untuk autentikasi/database. Cloudflare Workers AI dipakai sebagai layanan inference melalui REST API OpenAI-compatible; Worker placeholder bernama `nexora` tidak perlu dipakai untuk jalur ini.
 
-Untuk lingkungan yang dikelola oleh orang dewasa yang berwenang dan telah menyetujui ketentuan provider, aktifkan provider dengan empat Environment Variables pada Vercel Project Settings → Environment Variables:
+## Environment variables di Vercel
 
-- `NEXORA_AI_ENABLED`: isi `true` untuk opt-in eksplisit; nilai lain mempertahankan mock mode.\n- `NEXORA_AI_BASE_URL`: URL dasar API provider, tanpa akhiran `/chat/completions`.
-- `NEXORA_AI_API_KEY`: API key provider.
-- `NEXORA_AI_MODEL`: ID model yang disediakan provider.
+Atur di Project → Settings → Environment Variables:
 
-Contoh format URL (placeholder, bukan endpoint yang bisa langsung dipakai):
-`https://provider.example/v1`
+- `NEXORA_AI_ENABLED`: `true` untuk mengaktifkan model; tetap `false` sampai seluruh konfigurasi dan persetujuan penggunaan siap.
+- `NEXORA_AI_PROVIDER`: `cloudflare-workers-ai`.
+- `CLOUDFLARE_ACCOUNT_ID`: Account ID Cloudflare.
+- `CLOUDFLARE_API_TOKEN`: token server-side dengan izin minimum Account → Workers AI → Read.
+- `NEXORA_AI_MODEL`: `@cf/zai-org/glm-4.7-flash` sebagai model awal yang disarankan.
 
-Ketentuan keamanan:
-- Isi variabel hanya di server-side Vercel Environment Variables.
-- Jangan gunakan awalan `NEXT_PUBLIC_` untuk API key.
-- Jangan commit file `.env` atau mengirim API key ke chat.
-- Gunakan endpoint HTTPS untuk production.
-- Periksa kebijakan harga, batas gratis, kuota, dan usia/izin akun provider sebelum mengaktifkannya.
-- Jangan mengaktifkan billing berbayar tanpa persetujuan pemilik akun.
+Adapter membentuk endpoint secara otomatis:
+`https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions`.
 
-Jika `NEXORA_AI_ENABLED` bukan `true`, NEXORA menggunakan mock/local engine dan tidak membaca kredensial provider. Jika opt-in aktif tetapi salah satu konfigurasi provider tidak tersedia, proses akan menolak konfigurasi yang tidak lengkap.
+## Keamanan dan biaya
 
-Batasan adapter saat ini:
-- Mendukung satu endpoint OpenAI-compatible untuk text chat completions.
-- Belum menjalankan web search, browser tools, file tools, atau aksi eksternal.
-- Setiap tugas menjalankan Researcher, Executor, dan Reviewer secara berurutan.
-- Revisi otomatis maksimal satu kali.
-- Batas waktu provider maksimal 7 detik per request dan total orkestrasi maksimal 42 detik.\n- Hasil AI tetap harus diperiksa manusia.
+- Simpan token hanya sebagai Encrypted/Sensitive environment variable di Vercel. Jangan gunakan prefix `NEXT_PUBLIC_`, jangan commit, dan jangan kirim token ke chat.
+- Gunakan izin minimum yang diperlukan. Jangan memakai Global API Key.
+- Workers AI memiliki alokasi gratis harian 10.000 Neurons pada Workers Free. Jika batas tercapai pada paket Free, permintaan berikutnya gagal sampai kuota reset; penggunaan di atas alokasi pada Workers Paid dapat dikenai biaya. Periksa harga model dan dashboard Usage sebelum mengaktifkan.
+- Jangan aktifkan billing berbayar tanpa persetujuan pemilik akun.
+- Setelah mengubah environment variables, lakukan redeploy Production.
+- Jika konfigurasi tidak lengkap, adapter akan menolak permintaan dan tidak diam-diam berpindah ke mock.
+
+## Alur
+
+1. Researcher menghasilkan ringkasan berdasarkan instruksi dan konteks yang tersedia; tidak mengaku melakukan riset web.
+2. Executor membuat deliverable.
+3. Reviewer mengaudit hasil.
+4. Jika pemeriksaan aturan gagal, Executor mendapat maksimal satu kesempatan revisi.
+5. Final output tetap harus ditinjau manusia.
+
+Sumber resmi:
+- https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/
+- https://developers.cloudflare.com/workers-ai/platform/pricing/
+- https://developers.cloudflare.com/workers-ai/models/
