@@ -141,7 +141,7 @@ export function buildExecutionDraft(analysis: TaskAnalysis, _research: string): 
       "DRAF EXECUTOR — NASKAH DAN STORYBOARD (SIMULASI LOKAL)",
       "",
       "Topik: " + analysis.objective,
-      "Target audiens: siswa SMK (asumsi berdasarkan konteks jika disebutkan pengguna).",
+      "Target audiens: mengikuti kelompok yang disebutkan pengguna; jika tidak disebutkan, perlu ditentukan sebelum produksi.",
       "Bahasa: " + language,
       "Durasi target: " + durationSeconds + " detik",
       "Jumlah adegan: " + sceneCount,
