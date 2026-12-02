@@ -6,9 +6,11 @@ export type AIMessage = { role: "system" | "user"; content: string };
 
 const MAX_PROMPT_CHARS = 12000;
 const MAX_OUTPUT_TOKENS = 1800;
-const TIMEOUT_MS = 30000;
+const TIMEOUT_MS = 7000;
 
 function getConfig() {
+  if (process.env.NEXORA_AI_ENABLED !== "true") return null;
+
   const baseUrl = process.env.NEXORA_AI_BASE_URL?.trim();
   const apiKey = process.env.NEXORA_AI_API_KEY?.trim();
   const model = process.env.NEXORA_AI_MODEL?.trim();
@@ -40,7 +42,7 @@ export function getAIProviderStatus(): AIProviderStatus {
     : { configured: false, provider: "mock", model: "structured-local-v2" };
 }
 
-export async function generateAIText(messages: AIMessage[]): Promise<string | null> {
+export async function generateAIText(messages: AIMessage[], remainingMs = TIMEOUT_MS): Promise<string | null> {
   const config = getConfig();
   if (!config) return null;
 
@@ -61,7 +63,7 @@ export async function generateAIText(messages: AIMessage[]): Promise<string | nu
       temperature: 0.4,
       max_tokens: MAX_OUTPUT_TOKENS
     }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(Math.max(1000, Math.min(TIMEOUT_MS, remainingMs))),
     cache: "no-store"
   });
 
