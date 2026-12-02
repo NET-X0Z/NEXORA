@@ -37,11 +37,13 @@ function systemPrompt(role: "researcher" | "executor" | "reviewer", agent: Agent
   ].join("\n");
 }
 
-async function ask(role: "researcher" | "executor" | "reviewer", agent: AgentProfile, task: string, context: string) {
+async function ask(role: "researcher" | "executor" | "reviewer", agent: AgentProfile, task: string, context: string, deadline: number) {
+  const remainingMs = deadline - Date.now();
+  if (remainingMs < 1000) throw new Error("Batas waktu orkestrasi AI tercapai. Silakan coba lagi.");
   return generateAIText([
     { role: "system", content: systemPrompt(role, agent) },
     { role: "user", content: "INSTRUKSI TUGAS:\n" + task + "\n\nKONTEKS TAHAP SEBELUMNYA:\n" + context }
-  ]);
+  ], remainingMs);
 }
 
 export async function runIntelligentPipeline(args: {
@@ -52,6 +54,7 @@ export async function runIntelligentPipeline(args: {
   reviewer: AgentProfile;
 }): Promise<IntelligenceResult> {
   const provider = getAIProviderStatus();
+  const deadline = Date.now() + 42000;
 
   if (!provider.configured) {
     const researchOutput = buildResearchBrief(args.analysis);
@@ -69,17 +72,17 @@ export async function runIntelligentPipeline(args: {
   const researchOutput = await ask("researcher", args.researcher, args.task,
     "Tahap Analyzer telah mengklasifikasikan kategori " + args.analysis.category +
     " dan membutuhkan: " + args.analysis.deliverables.join("; ") +
-    ". Ini bukan izin untuk mengklaim riset eksternal.");
+    ". Ini bukan izin untuk mengklaim riset eksternal.", deadline);
   if (!researchOutput) throw new Error("Researcher tidak menghasilkan keluaran.");
 
   let executionOutput = await ask("executor", args.executor, args.task,
     "Hasil Researcher:\n" + researchOutput +
-    "\n\nBatasan terstruktur:\n" + JSON.stringify(args.analysis));
+    "\n\nBatasan terstruktur:\n" + JSON.stringify(args.analysis), deadline);
   if (!executionOutput) throw new Error("Executor tidak menghasilkan keluaran.");
 
   let reviewText = await ask("reviewer", args.reviewer, args.task,
     "Draf yang harus diaudit:\n" + executionOutput +
-    "\n\nKriteria penerimaan:\n" + args.analysis.acceptanceCriteria.join("\n"));
+    "\n\nKriteria penerimaan:\n" + args.analysis.acceptanceCriteria.join("\n"), deadline);
   if (!reviewText) throw new Error("Reviewer tidak menghasilkan keluaran.");
 
   let review = reviewExecutionDraft(args.analysis, executionOutput);
@@ -89,13 +92,13 @@ export async function runIntelligentPipeline(args: {
       "Revisi draf berikut berdasarkan temuan QA. Perbaiki setiap temuan tanpa menghapus bagian yang sudah benar.\n" +
       "Temuan pemeriksaan aturan:\n" + review.findings.join("\n") +
       "\nReview Reviewer:\n" + reviewText +
-      "\nDraf sebelumnya:\n" + executionOutput);
+      "\nDraf sebelumnya:\n" + executionOutput, deadline);
     if (revised) {
       executionOutput = revised;
       revisionCount = 1;
       reviewText = await ask("reviewer", args.reviewer, args.task,
         "Audit ulang draf revisi berikut.\n" + executionOutput +
-        "\n\nKriteria penerimaan:\n" + args.analysis.acceptanceCriteria.join("\n"));
+        "\n\nKriteria penerimaan:\n" + args.analysis.acceptanceCriteria.join("\n"), deadline);
       review = reviewExecutionDraft(args.analysis, executionOutput);
     }
   }
