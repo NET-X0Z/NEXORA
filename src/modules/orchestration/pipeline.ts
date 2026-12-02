@@ -1,5 +1,6 @@
 export type TaskAnalysis = {
   objective: string;
+  audience: string | null;
   category: "video" | "software" | "research" | "general";
   deliverables: string[];
   constraints: string[];
@@ -35,6 +36,9 @@ export function analyzeTask(input: string): TaskAnalysis {
     has(normalized, /\b(aplikasi|website|web|software|program|coding|kode|bug)\b/i) ? "software" :
     has(normalized, /\b(riset|research|analisis|analisa|data|bandingkan)\b/i) ? "research" : "general";
 
+  const audienceMatch = normalized.match(/(?:untuk|target audiens(?:nya)?|audiens(?:nya)?)\\s+([^.,;]+)/i);
+  const audience = audienceMatch?.[1]?.trim() || null;
+
   const deliverables = category === "video"
     ? ["Konsep dan tujuan video", "Target audiens dan pesan utama", "Naskah narasi", "Storyboard per adegan", "Catatan produksi"]
     : category === "software"
@@ -45,6 +49,7 @@ export function analyzeTask(input: string): TaskAnalysis {
 
   return {
     objective: normalized,
+    audience,
     category,
     deliverables,
     constraints: [
@@ -141,7 +146,7 @@ export function buildExecutionDraft(analysis: TaskAnalysis, _research: string): 
       "DRAF EXECUTOR — NASKAH DAN STORYBOARD (SIMULASI LOKAL)",
       "",
       "Topik: " + analysis.objective,
-      "Target audiens: mengikuti kelompok yang disebutkan pengguna; jika tidak disebutkan, perlu ditentukan sebelum produksi.",
+      "Target audiens: " + (analysis.audience ?? "belum disebutkan; perlu ditentukan sebelum produksi."),
       "Bahasa: " + language,
       "Durasi target: " + durationSeconds + " detik",
       "Jumlah adegan: " + sceneCount,
@@ -195,7 +200,8 @@ export function reviewExecutionDraft(analysis: TaskAnalysis, draft: string): {
       { label: "Jumlah adegan sesuai instruksi (" + sceneCount + ")", pass: actualCount === sceneCount },
       { label: "Timecode berakhir tepat pada " + durationSeconds + " detik", pass: timecodes.length === sceneCount && lastEnd === durationSeconds },
       { label: "Setiap adegan memiliki narasi dan visual", pass: (draft.match(/Narasi:/g) ?? []).length === sceneCount && (draft.match(/Visual:/g) ?? []).length === sceneCount },
-      { label: "Naskah dan storyboard tersedia", pass: /NASKAH NARASI DAN STORYBOARD/.test(draft) }
+      { label: "Naskah dan storyboard tersedia", pass: /NASKAH NARASI DAN STORYBOARD/.test(draft) },
+      ...(analysis.audience ? [{ label: "Target audiens sesuai instruksi", pass: draft.toLowerCase().includes(analysis.audience.toLowerCase()) }] : [])
     );
     if (/keamanan jaringan|network security|keamanan siber|cybersecurity/i.test(analysis.objective)) {
       checks.push({ label: "Materi keamanan jaringan memuat praktik perlindungan dasar", pass: /kata sandi|password/i.test(draft) && /firewall/i.test(draft) && /phishing/i.test(draft) });
