@@ -5,6 +5,7 @@ import { analyzeTask, createTaskPlan } from "@/modules/orchestration/pipeline";
 import { runIntelligentPipeline } from "@/modules/orchestration/intelligence";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const MAX_AGENTS = 3;
 const MAX_INPUT = 4000;
