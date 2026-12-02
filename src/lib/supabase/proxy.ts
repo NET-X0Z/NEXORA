@@ -12,7 +12,7 @@ export async function updateSession(request: NextRequest) {
       getAll: () => request.cookies.getAll(),
       setAll(
         values: Array<{ name: string; value: string; options?: Parameters<typeof response.cookies.set>[2] }>,
-        headers: Record<string, string>
+        headers: Record<string, string> = {}
       ) {
         values.forEach(({ name, value }) => request.cookies.set(name, value));
         response = NextResponse.next({ request });
