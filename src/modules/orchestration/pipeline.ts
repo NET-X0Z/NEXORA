@@ -36,7 +36,7 @@ export function analyzeTask(input: string): TaskAnalysis {
     has(normalized, /\b(aplikasi|website|web|software|program|coding|kode|bug)\b/i) ? "software" :
     has(normalized, /\b(riset|research|analisis|analisa|data|bandingkan)\b/i) ? "research" : "general";
 
-  const audienceMatch = normalized.match(/(?:untuk|target audiens(?:nya)?|audiens(?:nya)?)\\s+([^.,;]+)/i);
+  const audienceMatch = normalized.match(/(?:untuk|target audiens(?:nya)?|audiens(?:nya)?)\s+([^.,;]+)/i);
   const audience = audienceMatch?.[1]?.trim() || null;
 
   const deliverables = category === "video"
