@@ -15,7 +15,6 @@ function getConfig() {
   const apiKey = process.env.NEXORA_AI_API_KEY?.trim();
   const model = process.env.NEXORA_AI_MODEL?.trim();
 
-  if (!baseUrl && !apiKey && !model) return null;
   if (!baseUrl || !apiKey || !model) {
     throw new Error("Konfigurasi AI belum lengkap. Isi NEXORA_AI_BASE_URL, NEXORA_AI_API_KEY, dan NEXORA_AI_MODEL.");
   }
