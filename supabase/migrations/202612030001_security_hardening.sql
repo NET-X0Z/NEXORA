@@ -91,3 +91,41 @@ grant execute on function public.append_audit_log(uuid, text, text, text, jsonb)
 drop policy if exists usage_records_insert_member on public.usage_records;
 drop policy if exists usage_records_update_member on public.usage_records;
 drop policy if exists usage_records_delete_member on public.usage_records;
+
+-- Bind agent run records to the authenticated creator.
+alter table public.agent_runs
+  add column if not exists created_by uuid references auth.users(id) on delete set null;
+
+drop policy if exists agent_runs_insert_member on public.agent_runs;
+drop policy if exists agent_runs_update_member on public.agent_runs;
+drop policy if exists agent_runs_delete_member on public.agent_runs;
+
+create policy agent_runs_insert_creator on public.agent_runs
+for insert to authenticated
+with check (
+  created_by = (select auth.uid())
+  and exists (
+    select 1 from public.organization_members m
+    where m.organization_id = organization_id
+      and m.user_id = (select auth.uid())
+  )
+);
+
+create policy agent_runs_update_creator on public.agent_runs
+for update to authenticated
+using (
+  created_by = (select auth.uid())
+  and exists (
+    select 1 from public.organization_members m
+    where m.organization_id = organization_id
+      and m.user_id = (select auth.uid())
+  )
+)
+with check (
+  created_by = (select auth.uid())
+  and exists (
+    select 1 from public.organization_members m
+    where m.organization_id = organization_id
+      and m.user_id = (select auth.uid())
+  )
+);
