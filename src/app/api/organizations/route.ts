@@ -2,7 +2,17 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+function isSameOriginJson(request: Request) {
+  const origin = request.headers.get("origin");
+  const contentType = request.headers.get("content-type") ?? "";
+  return origin === new URL(request.url).origin && contentType.toLowerCase().startsWith("application/json");
+}
+
 export async function POST(request: Request) {
+  if (!isSameOriginJson(request)) {
+    return NextResponse.json({ error: "Request origin atau content type tidak diizinkan." }, { status: 403 });
+  }
+
   const supabase = await createClient() as unknown as SupabaseClient;
   const { data: authData, error: authError } = await supabase.auth.getUser();
   if (authError || !authData.user) {
@@ -39,10 +49,10 @@ export async function POST(request: Request) {
   if (error || !organizationId) {
     const duplicate = error?.code === "23505";
     return NextResponse.json(
-      { error: duplicate ? "Slug sudah digunakan. Ganti nama organisasi." : error?.message ?? "Gagal membuat organisasi." },
+      { error: duplicate ? "Slug sudah digunakan. Ganti nama organisasi." : "Organisasi gagal dibuat. Periksa nama dan slug, lalu coba lagi." },
       { status: duplicate ? 409 : 400 }
     );
   }
 
-  return NextResponse.json({ id: organizationId }, { status: 201 });
+  return NextResponse.json({ id: organizationId }, { status: 201 },);
 }
