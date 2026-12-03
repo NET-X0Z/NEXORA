@@ -1,24 +1,61 @@
-# NEXORA — AI Digital Civilization
+# NEXORA Security Lab
 
-NEXORA is a multi-tenant workspace for digital organizations, AI agents, task coordination, and controlled automation. The 3D Universe is intentionally deferred until after the MVP.
+NEXORA is a defensive web-security learning portal designed for local practice and authorized assessment.
 
 ## Stack
-- Next.js App Router + TypeScript
-- Supabase Auth, PostgreSQL, RLS, and Storage integration scaffold
-- Multi-provider AI architecture; mock provider first
-- GitHub Actions CI
+- Next.js 15 App Router
+- React 19
+- TypeScript (strict)
+- No database or user secrets in the starter build
 
-## Local development
-1. Use Node.js 22 or newer.
-2. Copy `.env.example` to `.env.local`.
-3. Set a dedicated Supabase project URL and publishable key.
-4. Run `npm install`, then `npm run dev`.
+## Requirements
+- Node.js 20.9+
+- npm
 
-## Database setup
-Review and apply `supabase/migrations/202612010001_initial_platform.sql` to a dedicated NEXORA Supabase project. Do not apply it to another application's database. It enables RLS on exposed tables and scopes tenant-owned records by organization membership.
+## Run locally
+```bash
+npm install
+npm run dev
+```
+Open http://localhost:3000.
 
-## Secrets
-Never commit Supabase secret/service-role keys or AI provider credentials. Provider secrets must remain server-side.
+## Quality checks
+```bash
+npm run lint
+npm run typecheck
+npm run build
+```
 
-## Current implementation
-Includes responsive landing page, signup/login screens, session-aware dashboard, Supabase SSR clients, initial multi-tenant schema, and CI checks. AI execution is not enabled yet; mock-first execution, provider adapters, quotas, approval gates, and full organization management remain follow-up implementation work. No paid provider is activated automatically.
+## Security baseline
+- Security headers: CSP, HSTS, frame protection, MIME sniffing protection, referrer policy, and restrictive browser permissions.
+- API input validation with strict JSON content-type, same-origin checks, body-size limits, and bounded field lengths.
+- No secrets, passwords, or personal data are collected by the demo.
+- Error responses avoid stack traces and internal implementation details.
+- The lab endpoint returns structured JSON and never renders submitted input as HTML.
+- The app intentionally contains no intentionally vulnerable SQL, command execution, file upload, or authentication bypass exercises.
+
+## Authorized Kali Linux checks
+Only test the local instance you started or a system for which you have explicit permission.
+
+Check response headers:
+```bash
+curl -I http://127.0.0.1:3000
+```
+
+Check the public health endpoint:
+```bash
+curl -i http://127.0.0.1:3000/api/health
+```
+
+Use OWASP ZAP in passive/baseline mode against your own local instance. Review findings, document evidence, and fix issues before retesting.
+
+## Important production notes
+This starter is a learning baseline, not a certification or guarantee of security. Before public deployment:
+1. Configure HTTPS at the hosting provider.
+2. Review CSP against the exact production build; remove unsafe-inline by implementing a nonce-based policy if compatible with the deployment.
+3. Add an external rate-limit store (for example Redis) if public APIs are introduced.
+4. Add authentication only when needed, with MFA, secure cookie/session settings, and server-side authorization.
+5. Add automated dependency scanning and CI checks.
+6. Review Supabase/database RLS before adding persistent user data.
+
+Never test third-party systems without written authorization.

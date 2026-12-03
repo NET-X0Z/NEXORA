@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "NEXORA — AI Digital Civilization",
-  description: "A collaborative platform for organizations, AI agents, and intelligent workflows."
+  title: "NEXORA — Security Lab",
+  description: "A defensive web security learning lab for authorized testing."
 };
 
 export const viewport: Viewport = {
