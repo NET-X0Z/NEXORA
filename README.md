@@ -1,22 +1,22 @@
 # NEXORA Security Lab
 
-NEXORA is a defensive web-security learning portal designed for local practice and authorized assessment.
+NEXORA is a defensive web-security learning portal published as a static website on GitHub Pages.
 
 ## Stack
-- Next.js 15 App Router
+- Next.js 15 App Router with static export
 - React 19
 - TypeScript (strict)
-- No database or user secrets in the starter build
-
-## Requirements
-- Node.js 20.9+
-- npm
+- GitHub Actions deployment
+- No database, backend API, or user secrets
 
 ## Run locally
+Requirements: Node.js 20.9+ and npm.
+
 ```bash
 npm install
 npm run dev
 ```
+
 Open http://localhost:3000.
 
 ## Quality checks
@@ -26,36 +26,22 @@ npm run typecheck
 npm run build
 ```
 
-## Security baseline
-- Security headers: CSP, HSTS, frame protection, MIME sniffing protection, referrer policy, and restrictive browser permissions.
-- API input validation with strict JSON content-type, same-origin checks, body-size limits, and bounded field lengths.
-- No secrets, passwords, or personal data are collected by the demo.
-- Error responses avoid stack traces and internal implementation details.
-- The lab endpoint returns structured JSON and never renders submitted input as HTML.
-- The app intentionally contains no intentionally vulnerable SQL, command execution, file upload, or authentication bypass exercises.
+The production build exports static files into the `out/` directory. GitHub Actions adds the repository base path during deployment.
+
+## GitHub Pages deployment
+1. Open repository Settings → Pages.
+2. Under Build and deployment, select **GitHub Actions** as the source.
+3. Merge the reviewed `nexora-rebuild` branch into `main`.
+4. A deployment workflow publishes the `out/` directory from `main`.
+
+Expected project URL: https://net-x0z.github.io/NEXORA/
+
+## Security notes
+- The input validation demonstration runs entirely in the browser. It does not send or store the entered text.
+- This repository intentionally has no server API, authentication, database, file upload, or command execution.
+- The Content Security Policy is delivered through a meta element. Meta-delivered CSP does not support every directive; in particular it cannot replace HTTP response headers such as HSTS or X-Frame-Options.
+- GitHub Pages does not provide a configurable application server or custom response-header configuration.
+- This starter is a learning baseline, not a certification or guarantee of security.
 
 ## Authorized Kali Linux checks
-Only test the local instance you started or a system for which you have explicit permission.
-
-Check response headers:
-```bash
-curl -I http://127.0.0.1:3000
-```
-
-Check the public health endpoint:
-```bash
-curl -i http://127.0.0.1:3000/api/health
-```
-
-Use OWASP ZAP in passive/baseline mode against your own local instance. Review findings, document evidence, and fix issues before retesting.
-
-## Important production notes
-This starter is a learning baseline, not a certification or guarantee of security. Before public deployment:
-1. Configure HTTPS at the hosting provider.
-2. Review CSP against the exact production build; remove unsafe-inline by implementing a nonce-based policy if compatible with the deployment.
-3. Add an external rate-limit store (for example Redis) if public APIs are introduced.
-4. Add authentication only when needed, with MFA, secure cookie/session settings, and server-side authorization.
-5. Add automated dependency scanning and CI checks.
-6. Review Supabase/database RLS before adding persistent user data.
-
-Never test third-party systems without written authorization.
+Only inspect the public NEXORA website or a local copy that you own or are explicitly authorized to test. Keep checks non-destructive and within the agreed scope. See [docs/KALI_TESTING.md](docs/KALI_TESTING.md).
