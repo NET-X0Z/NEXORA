@@ -106,7 +106,7 @@ with check (
   created_by = (select auth.uid())
   and exists (
     select 1 from public.organization_members m
-    where m.organization_id = organization_id
+    where m.organization_id = agent_runs.organization_id
       and m.user_id = (select auth.uid())
   )
 );
@@ -117,7 +117,7 @@ using (
   created_by = (select auth.uid())
   and exists (
     select 1 from public.organization_members m
-    where m.organization_id = organization_id
+    where m.organization_id = agent_runs.organization_id
       and m.user_id = (select auth.uid())
   )
 )
@@ -125,7 +125,7 @@ with check (
   created_by = (select auth.uid())
   and exists (
     select 1 from public.organization_members m
-    where m.organization_id = organization_id
+    where m.organization_id = agent_runs.organization_id
       and m.user_id = (select auth.uid())
   )
 );
