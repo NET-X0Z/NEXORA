@@ -60,6 +60,7 @@ export async function POST(request: Request) {
     .from("agent_runs")
     .insert({
       organization_id: agent.organization_id,
+      created_by: userId,
       agent_id: agent.id,
       status: "running",
       input: { text: input.slice(0, 8000) },
