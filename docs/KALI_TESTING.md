@@ -1,47 +1,25 @@
-# Kali Linux — authorized local checks
+# Kali Linux — authorized checks for the static site
 
-This guide is limited to the NEXORA instance you run yourself.
+NEXORA is hosted as a static website on GitHub Pages. It has no backend API, database, login, or server-side validation endpoint.
 
-## 1. Start NEXORA
+## 1. Check the published site
 
-On the device hosting the project:
+After GitHub Pages deployment is complete, open the project URL from the repository's Settings → Pages.
 
-```bash
-npm install
-npm run dev
-```
+## 2. Inspect public response headers
 
-Keep the server bound to localhost for initial checks. Open http://127.0.0.1:3000.
-
-## 2. Inspect response headers
+Use this only for the NEXORA site you own:
 
 ```bash
-curl -sSI http://127.0.0.1:3000
+curl -sSI https://net-x0z.github.io/NEXORA/
 ```
 
-Review Content-Security-Policy, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy, and Cache-Control.
+Review the headers returned by GitHub Pages. Some protections are controlled by the hosting provider and cannot be set from this repository.
 
-## 3. Check the health endpoint
+## 3. Understand the browser validation demo
 
-```bash
-curl -i http://127.0.0.1:3000/api/health
-```
+Open the Security Lab page and submit ordinary sample text. The demo applies a 500-character limit in the browser. It does not send the input to an API and does not store it.
 
-Expected response: HTTP 200 with a small JSON status object.
+## 4. Scope
 
-## 4. Check the validation endpoint
-
-Send a normal JSON value to the local endpoint. It should return structured JSON and must not render the value as HTML.
-
-```bash
-curl -i -X POST http://127.0.0.1:3000/api/lab/validate \
-  -H 'Content-Type: application/json' \
-  -H 'Origin: http://127.0.0.1:3000' \
-  --data '{"value":"hello from my local lab"}'
-```
-
-Try a request with a missing or incorrect Origin header and confirm it is rejected.
-
-## 5. Scope
-
-Do not scan public IPs, other people's devices, school networks, or services you do not own. Keep all checks on 127.0.0.1 or another explicitly authorized lab target.
+Do not scan public IPs, other people's devices, school networks, or services you do not own. Only perform non-destructive checks against this NEXORA project or another target for which you have explicit permission.
