@@ -1,83 +1,49 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
 
 const modules = [
-  { n: "01", name: "AI Workforce", desc: "Bangun tim digital dengan peran, instruksi, dan kemampuan terstruktur." },
-  { n: "02", name: "Agent Studio", desc: "Konfigurasikan AI agents, provider, model, dan kebijakan eksekusi." },
-  { n: "03", name: "Projects & Tasks", desc: "Rencanakan pekerjaan, tetapkan prioritas, dan pantau progres." },
-  { n: "04", name: "Automation Studio", desc: "Rancang workflow dengan batasan dan persetujuan manusia." }
+  ["01", "Security headers", "Kenali kebijakan browser seperti CSP dan pahami header yang perlu disediakan oleh hosting."],
+  ["02", "Input validation", "Pelajari validasi panjang dan tipe data, serta perbedaan validasi browser dan server."],
+  ["03", "Security review", "Gunakan checklist untuk menilai konfigurasi, dependensi, dan permukaan aplikasi."]
 ];
 
-export default async function Home() {
-  // Keep the public landing page buildable in environments where Supabase
-  // variables have not been configured yet (for example, a fresh preview).
-  // Authentication-aware navigation is enabled whenever the variables exist.
-  const hasSupabaseConfig = Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL &&
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-  );
-
-  let isAuthenticated = false;
-  if (hasSupabaseConfig) {
-    try {
-      const supabase = await createClient();
-      const { data } = await supabase.auth.getClaims();
-      isAuthenticated = Boolean(data?.claims?.sub);
-    } catch {
-      // A public landing page must remain available if auth lookup fails.
-      isAuthenticated = false;
-    }
-  }
-
+export default function Home() {
   return (
     <main className="shell">
       <header className="topbar">
-        <Link className="brand" href="/">NEXORA<span>.</span></Link>
-        <div className="landing-nav">
-          <span className="top-label">AI DIGITAL CIVILIZATION</span>
-          {isAuthenticated ? <Link href="/dashboard">Dashboard</Link> : <Link href="/login">Masuk</Link>}
-          <Link className="nav-cta" href={isAuthenticated ? "/dashboard" : "/register"}>
-            {isAuthenticated ? "Buka workspace ↗" : "Mulai gratis ↗"}
-          </Link>
-        </div>
+        <Link href="/" className="brand">NEXORA<span>.</span></Link>
+        <nav className="nav" aria-label="Navigasi utama">
+          <span className="status">GITHUB PAGES</span>
+          <Link href="#modules">Modul</Link>
+          <Link href="/lab/">Security Lab ↗</Link>
+        </nav>
       </header>
       <section className="hero">
-        <div className="eyebrow"><span className="pulse" /> DIGITAL ORGANIZATION PLATFORM</div>
-        <h1>Build beyond<br /><span>intelligence.</span></h1>
-        <p className="intro">Satu command center untuk membangun organisasi digital, mengelola AI workforce, mengoordinasikan pekerjaan, dan merancang otomasi yang tetap berada dalam kendali manusia.</p>
-        <div className="hero-actions">
-          <Link className="primary" href={isAuthenticated ? "/dashboard" : "/register"}>
-            {isAuthenticated ? "Buka dashboard ↗" : "Bangun organisasi pertama ↗"}
-          </Link>
-          <Link className="secondary-link" href="#modules">Jelajahi platform ↓</Link>
-          <span className="version">MVP · 0.2.0</span>
+        <div className="eyebrow">DEFENSIVE WEB SECURITY / LEARNING ENVIRONMENT</div>
+        <h1>Understand.<br /><span>Harden.</span> Verify.</h1>
+        <p className="lead">NEXORA adalah ruang belajar keamanan web. Pahami kontrol keamanan modern, periksa konfigurasi aplikasi, dan latih proses verifikasi pada lingkungan yang kamu miliki atau diizinkan untuk diuji.</p>
+        <div className="actions">
+          <Link className="button primary" href="/lab/">Buka Security Lab ↗</Link>
+          <Link className="button ghost" href="#modules">Jelajahi modul ↓</Link>
+          <span className="meta">VERSION 1.0 / STATIC SITE</span>
         </div>
       </section>
-      <section className="platform-strip">
-        {["Organizations", "AI Workforce", "Task orchestration", "Controlled automation"].map((item, index) => (
-          <div key={item}><strong>0{index + 1}</strong><span>{item}</span></div>
-        ))}
+      <section className="stats" aria-label="Ringkasan fitur">
+        <div className="stat"><strong>STATIC</strong><span>GitHub Pages hosting</span></div>
+        <div className="stat"><strong>HTTPS</strong><span>GitHub Pages transport</span></div>
+        <div className="stat"><strong>CSP</strong><span>Meta browser policy</span></div>
+        <div className="stat"><strong>LOCAL</strong><span>Browser validation demo</span></div>
       </section>
-      <section className="modules" id="modules">
-        <div className="section-heading">
-          <div><div className="eyebrow">CORE SYSTEMS</div><h2>One platform. Connected work.</h2></div>
-          <span className="count">01 — 04</span>
-        </div>
-        <div className="grid">
-          {modules.map((module) => (
-            <article className="module-card" key={module.n}>
-              <div className="card-top"><span>{module.n}</span><span className="arrow">↗</span></div>
-              <h3>{module.name}</h3><p>{module.desc}</p>
-              <Link className="module-link" href="/register">Mulai gunakan ↗</Link>
-            </article>
-          ))}
+      <section className="section" id="modules">
+        <div className="section-head"><div><div className="eyebrow">CORE MODULES</div><h2>Security starts with fundamentals.</h2></div><span className="section-note">01 — 03</span></div>
+        <div className="cards">
+          {modules.map(([index, title, description]) => <article className="card" key={index}><span className="card-index">{index}</span><h3>{title}</h3><p>{description}</p></article>)}
         </div>
       </section>
-      <section className="security-band">
-        <div><span className="eyebrow">BUILT WITH CONTROL</span><h2>Human oversight by design.</h2></div>
-        <p>Prototype menggunakan mock AI provider, batas input, isolasi data per organisasi, dan log aktivitas. Provider berbayar maupun aksi eksternal tidak diaktifkan otomatis.</p>
+      <section className="security">
+        <div><div className="eyebrow">SECURITY BASELINE</div><h2>Small attack surface.<br />Clear controls.</h2></div>
+        <div><p>Starter ini tidak menyimpan password, token, atau data pribadi. Demo validasi berjalan di browser. Karena GitHub Pages adalah hosting statis, proteksi HTTP header seperti HSTS dan X-Frame-Options tidak dapat dikonfigurasi melalui aplikasi ini.</p><div className="checklist" style={{marginTop:22}}><span className="check">Static export</span><span className="check">Browser input limits</span><span className="check">Content Security Policy meta</span><span className="check">No backend or database</span></div></div>
       </section>
-      <footer><span>NEXORA © 2026</span><span>MODULAR · SECURE · MULTI-AGENT</span></footer>
+      <footer><span>NEXORA SECURITY LAB © 2026</span><span>AUTHORIZED TESTING ONLY</span></footer>
     </main>
   );
 }
