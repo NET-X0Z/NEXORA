@@ -1,0 +1,8 @@
+name = "nexora-motion-ai"
+main = "src/index.ts"
+compatibility_date = "2026-12-19"
+workers_dev = true
+
+[vars]
+OPENAI_MODEL = "gpt-6.2-sol"
+ALLOWED_ORIGIN = "https://net-x0z.github.io"
