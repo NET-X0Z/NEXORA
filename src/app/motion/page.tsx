@@ -163,9 +163,12 @@ export default function MotionEditor() {
   const projectData = () => ({ format: "NEXORA-MOTION" as const, version: 3, projectName, duration, fps, width: 360, height: 640, layers });
 
   const saveProject = () => {
-    const data = projectData();
-    localStorage.setItem("nexora-motion-project", JSON.stringify(data));
-    setNotice("Proyek tersimpan di perangkat ini");
+    try {
+      localStorage.setItem("nexora-motion-project", JSON.stringify(projectData()));
+      setNotice("Proyek tersimpan di perangkat ini");
+    } catch {
+      setNotice("Penyimpanan lokal penuh. Gunakan Ekspor Proyek untuk backup.");
+    }
   };
 
   const exportProjectFile = () => {
@@ -175,12 +178,13 @@ export default function MotionEditor() {
     a.href = url;
     a.download = projectName.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".nexora.json";
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1500);
     setNotice("File proyek NEXORA berhasil dibuat");
   };
 
   const importProjectFile = (file?: File) => {
     if (!file) return;
+    if (file.size > 120 * 1024 * 1024) { setNotice("File proyek terlalu besar (maksimum 120 MB)"); return; }
     const reader = new FileReader();
     reader.onload = () => {
       try {
@@ -260,6 +264,20 @@ export default function MotionEditor() {
     reader.readAsDataURL(file);
   };
 
+  const duplicateLayer = () => {
+    if (!active) return;
+    const id = uid();
+    const copy: Layer = { ...active, id, name: active.name + " copy", keys: active.keys.map(key => ({ ...key })) };
+    setLayers(items => [...items, copy]); setSelected(id); setNotice("Layer berhasil diduplikasi");
+  };
+
+  const removeKeyframe = () => {
+    if (!active) return;
+    const next = active.keys.filter(key => Math.abs(key.time - time) >= 0.035);
+    if (next.length === active.keys.length) { setNotice("Tidak ada keyframe pada playhead"); return; }
+    update({ keys: next }); setNotice("Keyframe pada playhead dihapus");
+  };
+
   const moveLayer = (direction: -1 | 1) => setLayers(items => {
     const index = items.findIndex(layer => layer.id === selected);
     const target = index + direction;
@@ -306,7 +324,7 @@ export default function MotionEditor() {
         </section>
         <aside className="motion-properties">
           <div className="panel-label">PROPERTIES</div>
-          <div className="layer-order"><button onClick={() => moveLayer(-1)} title="Kirim ke belakang">↓ Back</button><button onClick={() => moveLayer(1)} title="Bawa ke depan">↑ Front</button></div>
+          <div className="layer-order"><button onClick={() => moveLayer(-1)} title="Kirim ke belakang">↓ Back</button><button onClick={() => moveLayer(1)} title="Bawa ke depan">↑ Front</button><button onClick={duplicateLayer}>Duplicate</button></div>
           {active ? <>
             <div className="selected-name">{active.name}</div>
             {active.kind === "text" && <label className="prop">Isi teks<textarea value={active.text ?? ""} onChange={e => update({ text: e.target.value })} /></label>}
@@ -328,6 +346,7 @@ export default function MotionEditor() {
             <label className="prop">Interpolasi keyframe<select value={easing} onChange={e => setEasing(e.target.value as Easing)}><option value="linear">Linear</option><option value="ease-in">Ease In</option><option value="ease-out">Ease Out</option><option value="ease-in-out">Ease In Out</option><option value="hold">Hold / Step</option></select></label>
             <button className="key-button" onClick={addKeyframe}>◇ Tambah / perbarui keyframe</button>
             <div className="key-count">{active.keys.length} keyframe · waktu {time.toFixed(2)}s</div>
+            <button className="delete-layer" onClick={removeKeyframe}>Hapus keyframe pada playhead</button>
             <button className="delete-layer" onClick={() => { setLayers(v => v.filter(l => l.id !== selected)); setSelected(layers.find(l => l.id !== selected)?.id ?? ""); }}>Hapus layer</button>
           </> : <p className="empty">Pilih atau tambahkan layer.</p>}
         </aside>
