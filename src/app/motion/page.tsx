@@ -89,9 +89,9 @@ export default function MotionEditor() {
   const audioRefs = useRef<Map<string, HTMLAudioElement>>(new Map());
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioSources = useRef<Map<string, MediaElementAudioSourceNode>>(new Map());
-  const displayed = active ? evaluateTransform(active, active.keys, time) : null;
   const [notice, setNotice] = useState("Siap mengedit");
   const active = layers.find(l => l.id === selected) ?? layers[0];
+  const displayed = active ? evaluateTransform(active, active.keys, time) : null;
 
   useEffect(() => {
     const canvas = canvasRef.current;
