@@ -45,29 +45,31 @@ function drawLayer(ctx: CanvasRenderingContext2D, layer: Layer, time: number) {
   ctx.rotate(p.rotation * Math.PI / 180);
   ctx.scale(p.scale, p.scale);
   ctx.globalAlpha = Math.max(0, Math.min(1, p.opacity));
+  ctx.globalCompositeOperation = layer.blendMode ?? "source-over";
+  ctx.filter = layer.blur ? "blur(" + Math.max(0, Math.min(40, layer.blur)) + "px)" : "none";
   if (layer.kind === "text") {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.font = "700 38px Arial";
+    ctx.font = "700 " + Math.max(8, Math.min(180, layer.fontSize ?? 38)) + "px Arial";
     ctx.shadowColor = layer.color;
     ctx.shadowBlur = 18;
     (layer.text ?? "").split("\\n").forEach((line, i, lines) => ctx.fillText(line, 0, (i - (lines.length - 1) / 2) * 46));
   } else if (layer.kind === "rect") {
     ctx.shadowColor = layer.color; ctx.shadowBlur = 22; ctx.fillStyle = layer.color;
-    ctx.fillRect(-90, -55, 180, 110);
+    ctx.fillRect(-(layer.width ?? 180) / 2, -(layer.height ?? 110) / 2, layer.width ?? 180, layer.height ?? 110);
   } else if (layer.kind === "circle") {
     ctx.shadowColor = layer.color; ctx.shadowBlur = 26; ctx.strokeStyle = layer.color; ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.arc(0, 0, 72, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(0, 0, (layer.width ?? 144) / 2, (layer.height ?? 144) / 2, 0, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = layer.color + "22"; ctx.fill();
   } else if (layer.kind === "image" && layer.imageUrl) {
     const image = getImage(layer.imageUrl);
-    if (image.complete && image.naturalWidth > 0) ctx.drawImage(image, -90, -90, 180, 180);
+    if (image.complete && image.naturalWidth > 0) ctx.drawImage(image, -(layer.width ?? 180) / 2, -(layer.height ?? 180) / 2, layer.width ?? 180, layer.height ?? 180);
   } else if (layer.kind === "video" && layer.mediaUrl) {
     const video = getVideo(layer.mediaUrl);
     const target = Math.max(0, time - layer.start);
     if (video.readyState >= 2) {
       if (Math.abs(video.currentTime - target) > 0.12 && target < (video.duration || Infinity)) video.currentTime = target;
-      try { ctx.drawImage(video, -160, -90, 320, 180); } catch {}
+      try { ctx.drawImage(video, -(layer.width ?? 320) / 2, -(layer.height ?? 180) / 2, layer.width ?? 320, layer.height ?? 180); } catch {}
     }
   }
   ctx.restore();
@@ -148,7 +150,7 @@ export default function MotionEditor() {
   const addLayer = (kind: Layer["kind"]) => {
     const id = uid();
     const count = layers.filter(l => l.kind === kind).length + 1;
-    const next: Layer = { id, name: kind === "text" ? "Teks " + count : kind === "rect" ? "Persegi " + count : kind === "circle" ? "Lingkaran " + count : "Gambar " + count, kind, text: kind === "text" ? "Teks baru" : undefined, color: "#65d9e8", x: 180, y: 320, scale: 1, rotation: 0, opacity: 1, start: 0, duration, keys: [] };
+    const next: Layer = { id, name: kind === "text" ? "Teks " + count : kind === "rect" ? "Persegi " + count : kind === "circle" ? "Lingkaran " + count : "Gambar " + count, kind, text: kind === "text" ? "Teks baru" : undefined, color: "#65d9e8", x: 180, y: 320, scale: 1, rotation: 0, opacity: 1, start: 0, duration, width: kind === "circle" ? 144 : 180, height: kind === "circle" ? 144 : 110, fontSize: 38, blur: 0, blendMode: "source-over", keys: [] };
     setLayers(v => [...v, next]); setSelected(id); setNotice("Layer ditambahkan");
   };
   const addKeyframe = () => {
@@ -252,7 +254,7 @@ export default function MotionEditor() {
     const reader = new FileReader();
     reader.onload = () => {
       const id = uid();
-      const next: Layer = { id, name: file.name, kind, imageUrl: kind === "image" ? String(reader.result) : undefined, mediaUrl: kind !== "image" ? String(reader.result) : undefined, color: "#fff", x: 180, y: 320, scale: 1, rotation: 0, opacity: 1, start: 0, duration, keys: [] };
+      const next: Layer = { id, name: file.name, kind, imageUrl: kind === "image" ? String(reader.result) : undefined, mediaUrl: kind !== "image" ? String(reader.result) : undefined, color: "#fff", x: 180, y: 320, scale: 1, rotation: 0, opacity: 1, start: 0, duration, width: 180, height: 180, fontSize: 38, blur: 0, blendMode: "source-over", keys: [] };
       setLayers(v => [...v, next]); setSelected(id); setNotice(kind.toUpperCase() + " media ditambahkan");
     };
     reader.readAsDataURL(file);
@@ -310,6 +312,11 @@ export default function MotionEditor() {
             {active.kind === "text" && <label className="prop">Isi teks<textarea value={active.text ?? ""} onChange={e => update({ text: e.target.value })} /></label>}
             <label className="prop">Warna<input type="color" value={active.color} onChange={e => update({ color: e.target.value })} /></label>
             <div className="prop-grid">
+              <label className="prop">Lebar<input type="number" min="1" max="2000" value={active.width ?? 180} onChange={e => update({ width: Math.max(1, +e.target.value) })} /></label>
+              <label className="prop">Tinggi<input type="number" min="1" max="2000" value={active.height ?? 180} onChange={e => update({ height: Math.max(1, +e.target.value) })} /></label>
+              {active.kind === "text" && <label className="prop">Ukuran teks<input type="number" min="8" max="180" value={active.fontSize ?? 38} onChange={e => update({ fontSize: Math.max(8, Math.min(180, +e.target.value)) })} /></label>}
+              <label className="prop">Blur<input type="number" min="0" max="40" value={active.blur ?? 0} onChange={e => update({ blur: Math.max(0, Math.min(40, +e.target.value)) })} /></label>
+              <label className="prop">Blend mode<select value={active.blendMode ?? "source-over"} onChange={e => update({ blendMode: e.target.value as GlobalCompositeOperation })}><option value="source-over">Normal</option><option value="screen">Screen</option><option value="multiply">Multiply</option><option value="overlay">Overlay</option><option value="lighten">Lighten</option><option value="darken">Darken</option><option value="lighter">Add</option><option value="difference">Difference</option></select></label>
               <label className="prop">Mulai (s)<input type="number" min="0" step=".1" value={active.start} onChange={e => update({ start: Math.max(0, +e.target.value) })} /></label>
               <label className="prop">Durasi (s)<input type="number" min=".1" step=".1" value={active.duration} onChange={e => update({ duration: Math.max(.1, +e.target.value) })} /></label>
               <label className="prop">X<input type="number" value={displayed?.x ?? active.x} onChange={e => update({ x: +e.target.value })} /></label>
