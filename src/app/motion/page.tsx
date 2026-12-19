@@ -1,23 +1,35 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { evaluateTransform, validateProject, type Easing, type MotionLayer } from "@/lib/motion/engine";
 
-type Layer = {
-  id: string;
-  name: string;
-  kind: "text" | "rect" | "circle" | "image";
-  text?: string;
-  color: string;
-  x: number;
-  y: number;
-  scale: number;
-  rotation: number;
-  opacity: number;
-  start: number;
-  duration: number;
-  imageUrl?: string;
-  keys: { time: number; x: number; y: number; scale: number; rotation: number; opacity: number }[];
-};
+type Layer = MotionLayer;
+
+const imageCache = new Map<string, HTMLImageElement>();
+const videoCache = new Map<string, HTMLVideoElement>();
+
+function getImage(url: string) {
+  let image = imageCache.get(url);
+  if (!image) {
+    image = new Image();
+    image.src = url;
+    imageCache.set(url, image);
+  }
+  return image;
+}
+
+function getVideo(url: string) {
+  let video = videoCache.get(url);
+  if (!video) {
+    video = document.createElement("video");
+    video.src = url;
+    video.muted = true;
+    video.preload = "auto";
+    video.playsInline = true;
+    videoCache.set(url, video);
+  }
+  return video;
+}
 
 const uid = () => Math.random().toString(36).slice(2, 9);
 const initial: Layer[] = [
@@ -26,22 +38,8 @@ const initial: Layer[] = [
 ];
 
 function drawLayer(ctx: CanvasRenderingContext2D, layer: Layer, time: number) {
-  if (time < layer.start || time > layer.start + layer.duration) return;
-  const keys = [...layer.keys].sort((a, b) => a.time - b.time);
-  let p = { x: layer.x, y: layer.y, scale: layer.scale, rotation: layer.rotation, opacity: layer.opacity };
-  if (keys.length) {
-    const before = [...keys].reverse().find(k => k.time <= time) ?? keys[0];
-    const after = keys.find(k => k.time >= time) ?? keys[keys.length - 1];
-    const span = Math.max(.0001, after.time - before.time);
-    const t = Math.max(0, Math.min(1, (time - before.time) / span));
-    p = {
-      x: before.x + (after.x - before.x) * t,
-      y: before.y + (after.y - before.y) * t,
-      scale: before.scale + (after.scale - before.scale) * t,
-      rotation: before.rotation + (after.rotation - before.rotation) * t,
-      opacity: before.opacity + (after.opacity - before.opacity) * t
-    };
-  }
+  if (layer.kind === "audio" || time < layer.start || time > layer.start + layer.duration) return;
+  const p = evaluateTransform(layer, layer.keys, time);
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.rotate(p.rotation * Math.PI / 180);
@@ -53,7 +51,7 @@ function drawLayer(ctx: CanvasRenderingContext2D, layer: Layer, time: number) {
     ctx.font = "700 38px Arial";
     ctx.shadowColor = layer.color;
     ctx.shadowBlur = 18;
-    layer.text?.split("\n").forEach((line, i) => ctx.fillText(line, 0, (i - (layer.text!.split("\n").length - 1) / 2) * 46));
+    (layer.text ?? "").split("\\n").forEach((line, i, lines) => ctx.fillText(line, 0, (i - (lines.length - 1) / 2) * 46));
   } else if (layer.kind === "rect") {
     ctx.shadowColor = layer.color; ctx.shadowBlur = 22; ctx.fillStyle = layer.color;
     ctx.fillRect(-90, -55, 180, 110);
@@ -62,8 +60,15 @@ function drawLayer(ctx: CanvasRenderingContext2D, layer: Layer, time: number) {
     ctx.beginPath(); ctx.arc(0, 0, 72, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = layer.color + "22"; ctx.fill();
   } else if (layer.kind === "image" && layer.imageUrl) {
-    const img = new Image(); img.src = layer.imageUrl;
-    try { ctx.drawImage(img, -90, -90, 180, 180); } catch {}
+    const image = getImage(layer.imageUrl);
+    if (image.complete && image.naturalWidth > 0) ctx.drawImage(image, -90, -90, 180, 180);
+  } else if (layer.kind === "video" && layer.mediaUrl) {
+    const video = getVideo(layer.mediaUrl);
+    const target = Math.max(0, time - layer.start);
+    if (video.readyState >= 2) {
+      if (Math.abs(video.currentTime - target) > 0.12 && target < (video.duration || Infinity)) video.currentTime = target;
+      try { ctx.drawImage(video, -160, -90, 320, 180); } catch {}
+    }
   }
   ctx.restore();
 }
@@ -75,7 +80,10 @@ export default function MotionEditor() {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [duration, setDuration] = useState(5);
+  const [fps, setFps] = useState(30);
+  const [easing, setEasing] = useState<Easing>("ease-in-out");
   const [projectName, setProjectName] = useState("Proyek tanpa judul");
+  const audioRefs = useRef<Map<string, HTMLAudioElement>>(new Map());
   const [notice, setNotice] = useState("Siap mengedit");
   const active = layers.find(l => l.id === selected) ?? layers[0];
 
@@ -100,7 +108,16 @@ export default function MotionEditor() {
     return () => window.clearInterval(id);
   }, [playing, duration]);
 
-  const update = (patch: Partial<Layer>) => setLayers(items => items.map(l => l.id === selected ? { ...l, ...patch } : l));
+  const update = (patch: Partial<Layer>) => setLayers(items => items.map(l => {
+    if (l.id !== selected) return l;
+    const frameIndex = l.keys.findIndex(k => Math.abs(k.time - time) < 0.035);
+    if (frameIndex >= 0) {
+      const keys = [...l.keys];
+      keys[frameIndex] = { ...keys[frameIndex], ...patch, time: keys[frameIndex].time };
+      return { ...l, keys };
+    }
+    return { ...l, ...patch };
+  }));
   const addLayer = (kind: Layer["kind"]) => {
     const id = uid();
     const count = layers.filter(l => l.kind === kind).length + 1;
@@ -109,11 +126,12 @@ export default function MotionEditor() {
   };
   const addKeyframe = () => {
     if (!active) return;
-    const key = { time, x: active.x, y: active.y, scale: active.scale, rotation: active.rotation, opacity: active.opacity };
+    const current = evaluateTransform(active, active.keys, time);
+    const key = { ...current, time, easing };
     update({ keys: [...active.keys.filter(k => Math.abs(k.time - time) > .03), key].sort((a,b) => a.time-b.time) });
     setNotice("Keyframe ditambahkan pada " + time.toFixed(2) + "s");
   };
-  const projectData = () => ({ format: "NEXORA-MOTION", version: 2, projectName, duration, fps: 30, width: 360, height: 640, layers });
+  const projectData = () => ({ format: "NEXORA-MOTION" as const, version: 3, projectName, duration, fps, width: 360, height: 640, layers });
 
   const saveProject = () => {
     const data = projectData();
@@ -137,12 +155,11 @@ export default function MotionEditor() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const p = JSON.parse(String(reader.result));
-        if (p.format !== "NEXORA-MOTION" || !Array.isArray(p.layers) || !Number.isFinite(p.duration)) throw new Error("format");
-        const valid = p.layers.every((l: Layer) => typeof l.id === "string" && ["text", "rect", "circle", "image"].includes(l.kind) && Array.isArray(l.keys));
-        if (!valid) throw new Error("layers");
-        setProjectName(typeof p.projectName === "string" ? p.projectName : "Proyek impor");
-        setDuration(Math.max(1, Math.min(60, p.duration)));
+        const p: unknown = JSON.parse(String(reader.result));
+        if (!validateProject(p)) throw new Error("format");
+        setProjectName(p.projectName || "Proyek impor");
+        setDuration(Math.max(1, Math.min(600, p.duration)));
+        setFps(p.fps);
         setLayers(p.layers);
         setSelected(p.layers[0]?.id ?? "");
         setTime(0);
@@ -156,7 +173,7 @@ export default function MotionEditor() {
   const loadProject = () => {
     const raw = localStorage.getItem("nexora-motion-project");
     if (!raw) return setNotice("Belum ada proyek tersimpan");
-    try { const p = JSON.parse(raw); setProjectName(p.projectName); setDuration(p.duration); setLayers(p.layers); setSelected(p.layers[0]?.id ?? ""); setNotice("Proyek berhasil dibuka"); } catch { setNotice("File proyek tidak valid"); }
+    try { const p: unknown = JSON.parse(raw); if (!validateProject(p)) throw new Error("format"); setProjectName(p.projectName); setDuration(p.duration); setFps(p.fps); setLayers(p.layers); setSelected(p.layers[0]?.id ?? ""); setNotice("Proyek berhasil dibuka"); } catch { setNotice("File proyek tidak valid"); }
   };
   const exportVideo = () => {
     const canvas = canvasRef.current;
@@ -173,16 +190,44 @@ export default function MotionEditor() {
     setTime(0); setPlaying(true); recorder.start();
     window.setTimeout(() => recorder.stop(), duration * 1000);
   };
-  const importImage = (file?: File) => {
+  const importMedia = (file?: File) => {
     if (!file) return;
+    const kind: Layer["kind"] = file.type.startsWith("image/") ? "image" : file.type.startsWith("video/") ? "video" : file.type.startsWith("audio/") ? "audio" : "image";
+    if (!["image", "video", "audio"].includes(kind) || (!file.type.startsWith("image/") && !file.type.startsWith("video/") && !file.type.startsWith("audio/"))) {
+      setNotice("Format media tidak didukung"); return;
+    }
+    if (file.size > 80 * 1024 * 1024) { setNotice("File melebihi batas 80 MB untuk impor browser"); return; }
     const reader = new FileReader();
     reader.onload = () => {
       const id = uid();
-      const next: Layer = { id, name: file.name, kind: "image", imageUrl: String(reader.result), color: "#fff", x: 180, y: 320, scale: 1, rotation: 0, opacity: 1, start: 0, duration, keys: [] };
-      setLayers(v => [...v, next]); setSelected(id); setNotice("Gambar ditambahkan");
+      const next: Layer = { id, name: file.name, kind, imageUrl: kind === "image" ? String(reader.result) : undefined, mediaUrl: kind !== "image" ? String(reader.result) : undefined, color: "#fff", x: 180, y: 320, scale: 1, rotation: 0, opacity: 1, start: 0, duration, keys: [] };
+      setLayers(v => [...v, next]); setSelected(id); setNotice(kind.toUpperCase() + " media ditambahkan");
     };
     reader.readAsDataURL(file);
   };
+
+  const moveLayer = (direction: -1 | 1) => setLayers(items => {
+    const index = items.findIndex(layer => layer.id === selected);
+    const target = index + direction;
+    if (index < 0 || target < 0 || target >= items.length) return items;
+    const next = [...items]; [next[index], next[target]] = [next[target], next[index]];
+    return next;
+  });
+
+  useEffect(() => {
+    audioRefs.current.forEach((audio, id) => {
+      const layer = layers.find(item => item.id === id);
+      if (!layer) { audio.pause(); return; }
+      const localTime = time - layer.start;
+      if (playing && layer.kind === "audio" && localTime >= 0 && localTime <= layer.duration) {
+        if (Math.abs(audio.currentTime - localTime) > 0.35) audio.currentTime = localTime;
+        void audio.play().catch(() => setNotice("Browser memblokir audio preview. Tekan Play kembali."));
+      } else {
+        audio.pause();
+        if (localTime < 0) audio.currentTime = 0;
+      }
+    });
+  }, [time, playing, layers]);
 
   return (
     <main className="motion-app">
@@ -197,8 +242,8 @@ export default function MotionEditor() {
           <button onClick={() => addLayer("text")}>T <span>Teks</span></button>
           <button onClick={() => addLayer("rect")}>▰ <span>Persegi</span></button>
           <button onClick={() => addLayer("circle")}>◯ <span>Lingkaran</span></button>
-          <label className="tool-upload">＋ <span>Gambar</span><input type="file" accept="image/*" onChange={e => importImage(e.target.files?.[0])} /></label>
-          <div className="tool-tip">Editor awal NEXORA MOTION. Proyek disimpan lokal di browser.</div>
+          <label className="tool-upload">＋ <span>Media</span><input type="file" accept="image/*,video/*,audio/*" onChange={e => importMedia(e.target.files?.[0])} /></label>
+          <div className="tool-tip">Media lokal: gambar, video, dan audio. Maksimum 80 MB per file.</div>
         </aside>
         <section className="motion-stage-wrap">
           <div className="stage-heading"><span>CANVAS PREVIEW</span><span>9:16 · 30 FPS</span></div>
@@ -207,27 +252,32 @@ export default function MotionEditor() {
         </section>
         <aside className="motion-properties">
           <div className="panel-label">PROPERTIES</div>
+          <div className="layer-order"><button onClick={() => moveLayer(-1)} title="Kirim ke belakang">↓ Back</button><button onClick={() => moveLayer(1)} title="Bawa ke depan">↑ Front</button></div>
           {active ? <>
             <div className="selected-name">{active.name}</div>
             {active.kind === "text" && <label className="prop">Isi teks<textarea value={active.text ?? ""} onChange={e => update({ text: e.target.value })} /></label>}
             <label className="prop">Warna<input type="color" value={active.color} onChange={e => update({ color: e.target.value })} /></label>
             <div className="prop-grid">
+              <label className="prop">Mulai (s)<input type="number" min="0" step=".1" value={active.start} onChange={e => update({ start: Math.max(0, +e.target.value) })} /></label>
+              <label className="prop">Durasi (s)<input type="number" min=".1" step=".1" value={active.duration} onChange={e => update({ duration: Math.max(.1, +e.target.value) })} /></label>
               <label className="prop">X<input type="number" value={active.x} onChange={e => update({ x: +e.target.value })} /></label>
               <label className="prop">Y<input type="number" value={active.y} onChange={e => update({ y: +e.target.value })} /></label>
               <label className="prop">Scale<input type="number" step=".1" value={active.scale} onChange={e => update({ scale: +e.target.value })} /></label>
               <label className="prop">Rotation<input type="number" value={active.rotation} onChange={e => update({ rotation: +e.target.value })} /></label>
               <label className="prop">Opacity<input type="number" min="0" max="1" step=".1" value={active.opacity} onChange={e => update({ opacity: +e.target.value })} /></label>
             </div>
-            <button className="key-button" onClick={addKeyframe}>◇ Tambah keyframe</button>
-            <div className="key-count">{active.keys.length} keyframe tersimpan</div>
+            <label className="prop">Interpolasi keyframe<select value={easing} onChange={e => setEasing(e.target.value as Easing)}><option value="linear">Linear</option><option value="ease-in">Ease In</option><option value="ease-out">Ease Out</option><option value="ease-in-out">Ease In Out</option><option value="hold">Hold / Step</option></select></label>
+            <button className="key-button" onClick={addKeyframe}>◇ Tambah / perbarui keyframe</button>
+            <div className="key-count">{active.keys.length} keyframe · waktu {time.toFixed(2)}s</div>
             <button className="delete-layer" onClick={() => { setLayers(v => v.filter(l => l.id !== selected)); setSelected(layers.find(l => l.id !== selected)?.id ?? ""); }}>Hapus layer</button>
           </> : <p className="empty">Pilih atau tambahkan layer.</p>}
         </aside>
       </section>
       <section className="timeline-panel">
-        <div className="timeline-head"><div><b>TIMELINE</b><small>{layers.length} LAYERS</small></div><label>Durasi <input type="number" min="1" max="60" value={duration} onChange={e => setDuration(Math.max(1, Math.min(60, +e.target.value || 1)))} /> s</label></div>
+        <div className="timeline-head"><div><b>TIMELINE</b><small>{layers.length} LAYERS</small></div><label>Durasi <input type="number" min="1" max="600" value={duration} onChange={e => setDuration(Math.max(1, Math.min(600, +e.target.value || 1)))} /> s</label><label>FPS <select value={fps} onChange={e => setFps(+e.target.value)}><option>24</option><option>25</option><option>30</option><option>50</option><option>60</option></select></label></div>
         <div className="ruler"><span>0s</span><span>{(duration/4).toFixed(1)}s</span><span>{(duration/2).toFixed(1)}s</span><span>{(duration*.75).toFixed(1)}s</span><span>{duration}s</span></div>
-        {layers.map(layer => <div className={"timeline-row " + (selected === layer.id ? "chosen" : "")} key={layer.id} onClick={() => setSelected(layer.id)}><span>{layer.name}</span><div className="track"><div className="clip" style={{ left: (layer.start/duration*100)+"%", width: (layer.duration/duration*100)+"%" }} />{layer.keys.map(k => <i key={k.time} style={{ left: (k.time/duration*100)+"%" }}>◆</i>)}</div></div>)}
+        {layers.map(layer => <div className={"timeline-row " + (selected === layer.id ? "chosen" : "")} key={layer.id} onClick={() => setSelected(layer.id)}><span title={layer.name}>{layer.kind === "audio" ? "♫ " : layer.kind === "video" ? "▣ " : layer.kind === "image" ? "▧ " : "◇ "}{layer.name}</span><div className="track" onClick={e => { const rect = e.currentTarget.getBoundingClientRect(); setSelected(layer.id); setTime(Math.max(0, Math.min(duration, ((e.clientX - rect.left) / rect.width) * duration))); }}><div className={"clip " + layer.kind} style={{ left: (layer.start/duration*100)+"%", width: (layer.duration/duration*100)+"%" }} />{layer.keys.map(k => <i key={k.time} style={{ left: (k.time/duration*100)+"%" }}>◆</i>)}</div></div>)}
+        {layers.filter(layer => layer.kind === "audio" && layer.mediaUrl).map(layer => <audio key={layer.id} ref={element => { if (element) audioRefs.current.set(layer.id, element); else audioRefs.current.delete(layer.id); }} src={layer.mediaUrl} preload="auto" />)}
         <input className="scrubber" type="range" min="0" max={duration} step=".01" value={Math.min(time,duration)} onChange={e => setTime(+e.target.value)} aria-label="Posisi timeline" />
         <div className="timeline-foot"><span>{notice}</span><span>Autosave manual · 30 FPS</span></div>
       </section>
@@ -244,9 +294,9 @@ export default function MotionEditor() {
         .tool-upload{border:1px solid #30364a;background:#171c29;color:#a99aff;border-radius:7px;padding:9px 12px;font-size:11px;cursor:pointer}.tool-upload input{display:none}.tool-tip{font-size:10px;line-height:1.6;color:#747c91;margin-top:25px}
         .motion-stage-wrap{display:flex;align-items:center;flex-direction:column;min-width:0}.stage-heading{display:flex;justify-content:space-between;width:min(100%,380px);padding:3px 0 10px}.stage{height:min(68vh,640px);aspect-ratio:9/16;max-width:100%;background:#0a0c13;border:1px solid #343a50;border-radius:7px;overflow:hidden;box-shadow:0 16px 60px #0008}.stage canvas{width:100%;height:100%;display:block;object-fit:contain}
         .play-controls{display:flex;align-items:center;gap:9px;margin-top:12px}.play-controls .play{background:#8d79ff;color:#090b12;border:0;border-radius:50%;width:34px;height:34px}.play-controls span{font-size:10px;color:#a0a7b9;font-variant-numeric:tabular-nums}
-        .selected-name{font-weight:700;margin:18px 0 13px}.prop{display:block;font-size:10px;color:#9299ac;margin:12px 0}.prop input:not([type=color]),.prop textarea{display:block;width:100%;margin-top:6px;background:#090c13;color:#e8eafa;border:1px solid #2a3041;border-radius:5px;padding:8px;min-width:0}.prop input[type=color]{display:block;margin-top:7px;width:100%;height:30px;background:#090c13;border:1px solid #2a3041;border-radius:5px}.prop textarea{height:58px;resize:vertical}.prop-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}.key-button{width:100%;background:#292044;color:#d6cfff;border:1px solid #57459a;border-radius:6px;padding:10px;margin-top:8px}.key-count,.empty{font-size:10px;color:#858ba0;margin-top:9px}.delete-layer{margin-top:22px;background:transparent;border:1px solid #603c4b;color:#e9a5b6;border-radius:5px;padding:7px 10px;font-size:10px}
+        .selected-name{font-weight:700;margin:18px 0 13px}.prop{display:block;font-size:10px;color:#9299ac;margin:12px 0}.prop input:not([type=color]),.prop textarea{display:block;width:100%;margin-top:6px;background:#090c13;color:#e8eafa;border:1px solid #2a3041;border-radius:5px;padding:8px;min-width:0}.prop input[type=color]{display:block;margin-top:7px;width:100%;height:30px;background:#090c13;border:1px solid #2a3041;border-radius:5px}.prop textarea{height:58px;resize:vertical}.prop select,.timeline-head select{display:block;width:100%;margin-top:6px;background:#090c13;color:#e8eafa;border:1px solid #2a3041;border-radius:5px;padding:8px}.timeline-head select{display:inline-block;width:auto;margin:0 0 0 5px}.layer-order{display:flex;gap:6px;margin-top:12px}.layer-order button{flex:1;background:#171c29;color:#cbd0df;border:1px solid #30364a;border-radius:5px;padding:6px;font-size:9px}.prop-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}.key-button{width:100%;background:#292044;color:#d6cfff;border:1px solid #57459a;border-radius:6px;padding:10px;margin-top:8px}.key-count,.empty{font-size:10px;color:#858ba0;margin-top:9px}.delete-layer{margin-top:22px;background:transparent;border:1px solid #603c4b;color:#e9a5b6;border-radius:5px;padding:7px 10px;font-size:10px}
         .timeline-panel{max-width:1400px;margin:0 auto 0;padding:15px 18px;background:#10141e;border:1px solid #242a3a;border-radius:10px;overflow:hidden}.timeline-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}.timeline-head b{font-size:11px;letter-spacing:1px}.timeline-head small{margin-left:10px}.timeline-head label{font-size:10px;color:#9299ac}.timeline-head input{width:55px;background:#090c13;color:#fff;border:1px solid #2a3041;padding:5px;border-radius:4px;margin:0 4px}
-        .ruler{display:flex;justify-content:space-between;color:#747c91;font-size:9px;padding:0 0 7px 112px;border-bottom:1px solid #252b3a}.timeline-row{height:39px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #202636;cursor:pointer}.timeline-row>span{width:102px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#aab0c2}.timeline-row.chosen>span{color:#b9aaff}.track{height:23px;position:relative;flex:1;background:repeating-linear-gradient(90deg,#ffffff07 0,#ffffff07 1px,transparent 1px,transparent 25%);border-radius:4px}.clip{position:absolute;top:3px;height:17px;border-radius:4px;background:linear-gradient(90deg,#6553b7,#388e9b);min-width:5px}.track i{position:absolute;top:2px;color:#fff;font-size:10px;font-style:normal;text-shadow:0 0 5px #000}.scrubber{width:100%;accent-color:#9a85ff;margin:12px 0 0}.timeline-foot{display:flex;justify-content:space-between;color:#7e879b;font-size:9px;margin-top:5px;gap:10px}.motion-footer{max-width:1400px;margin:20px auto 0;padding:0 18px;color:#858ba0;font-size:9px;letter-spacing:1.4px}.motion-footer span{float:right}
+        .ruler{display:flex;justify-content:space-between;color:#747c91;font-size:9px;padding:0 0 7px 112px;border-bottom:1px solid #252b3a}.timeline-row{height:39px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #202636;cursor:pointer}.timeline-row>span{width:102px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#aab0c2}.timeline-row.chosen>span{color:#b9aaff}.track{height:23px;position:relative;flex:1;background:repeating-linear-gradient(90deg,#ffffff07 0,#ffffff07 1px,transparent 1px,transparent 25%);border-radius:4px}.clip{position:absolute;top:3px;height:17px;border-radius:4px;background:linear-gradient(90deg,#6553b7,#388e9b);min-width:5px}.clip.audio{background:linear-gradient(90deg,#287e68,#52b99b)}.clip.video{background:linear-gradient(90deg,#315f9c,#4c9ee2)}.clip.image{background:linear-gradient(90deg,#86603a,#d9a45c)}.track i{position:absolute;top:2px;color:#fff;font-size:10px;font-style:normal;text-shadow:0 0 5px #000}.scrubber{width:100%;accent-color:#9a85ff;margin:12px 0 0}.timeline-foot{display:flex;justify-content:space-between;color:#7e879b;font-size:9px;margin-top:5px;gap:10px}.motion-footer{max-width:1400px;margin:20px auto 0;padding:0 18px;color:#858ba0;font-size:9px;letter-spacing:1.4px}.motion-footer span{float:right}
         @media(max-width:760px){.motion-top{height:auto;min-height:60px;padding:10px;flex-wrap:wrap;gap:9px}.motion-project{order:3;width:100%;flex-direction:row;align-items:center;justify-content:space-between}.motion-project input{width:65%}.motion-actions{gap:4px}.motion-actions button{padding:8px;font-size:10px}.motion-workspace{grid-template-columns:1fr 1fr;padding:10px;gap:9px}.motion-stage-wrap{grid-column:1/-1;grid-row:1}.stage{height:min(58vh,560px)}.motion-tools,.motion-properties{min-height:0;padding:10px}.motion-tools{display:grid;grid-template-columns:1fr 1fr;gap:6px}.motion-tools .panel-label,.tool-tip{grid-column:1/-1}.motion-tools button,.tool-upload{margin:0;padding:8px}.tool-tip{margin:5px 0}.motion-properties{grid-column:1/-1}.prop-grid{grid-template-columns:repeat(3,1fr)}.timeline-panel{margin:0 10px;padding:12px}.timeline-foot{font-size:8px}.motion-footer{padding:0 12px}.motion-footer span{float:none;display:block;margin-top:6px}}
       `}</style>
     </main>
