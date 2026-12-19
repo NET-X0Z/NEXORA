@@ -82,8 +82,12 @@ export default function MotionEditor() {
   const [duration, setDuration] = useState(5);
   const [fps, setFps] = useState(30);
   const [easing, setEasing] = useState<Easing>("ease-in-out");
+  const [mediaRevision, setMediaRevision] = useState(0);
   const [projectName, setProjectName] = useState("Proyek tanpa judul");
   const audioRefs = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const audioSources = useRef<Map<string, MediaElementAudioSourceNode>>(new Map());
+  const displayed = active ? evaluateTransform(active, active.keys, time) : null;
   const [notice, setNotice] = useState("Siap mengedit");
   const active = layers.find(l => l.id === selected) ?? layers[0];
 
@@ -100,7 +104,29 @@ export default function MotionEditor() {
     for (let x = 0; x < canvas.width; x += 30) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke(); }
     for (let y = 0; y < canvas.height; y += 30) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(canvas.width, y); ctx.stroke(); }
     [...layers].reverse().forEach(layer => drawLayer(ctx, layer, time));
-  }, [layers, time]);
+  }, [layers, time, mediaRevision]);
+
+  useEffect(() => {
+    const cleanups: Array<() => void> = [];
+    layers.forEach(layer => {
+      if (layer.kind === "image" && layer.imageUrl) {
+        const image = getImage(layer.imageUrl);
+        if (!image.complete) {
+          const loaded = () => setMediaRevision(value => value + 1);
+          image.addEventListener("load", loaded, { once: true });
+          image.addEventListener("error", loaded, { once: true });
+          cleanups.push(() => { image.removeEventListener("load", loaded); image.removeEventListener("error", loaded); });
+        }
+      }
+      if (layer.kind === "video" && layer.mediaUrl) {
+        const video = getVideo(layer.mediaUrl);
+        const loaded = () => setMediaRevision(value => value + 1);
+        video.addEventListener("loadeddata", loaded, { once: true });
+        cleanups.push(() => video.removeEventListener("loadeddata", loaded));
+      }
+    });
+    return () => cleanups.forEach(cleanup => cleanup());
+  }, [layers]);
 
   useEffect(() => {
     if (!playing) return;
@@ -110,13 +136,14 @@ export default function MotionEditor() {
 
   const update = (patch: Partial<Layer>) => setLayers(items => items.map(l => {
     if (l.id !== selected) return l;
-    const frameIndex = l.keys.findIndex(k => Math.abs(k.time - time) < 0.035);
-    if (frameIndex >= 0) {
-      const keys = [...l.keys];
-      keys[frameIndex] = { ...keys[frameIndex], ...patch, time: keys[frameIndex].time };
-      return { ...l, keys };
-    }
-    return { ...l, ...patch };
+    const { x, y, scale, rotation, opacity, ...other } = patch;
+    const transformPatch = { ...(x === undefined ? {} : { x }), ...(y === undefined ? {} : { y }), ...(scale === undefined ? {} : { scale }), ...(rotation === undefined ? {} : { rotation }), ...(opacity === undefined ? {} : { opacity }) };
+    const hasTransform = Object.keys(transformPatch).length > 0;
+    if (!hasTransform || l.keys.length === 0) return { ...l, ...patch };
+    const current = evaluateTransform(l, l.keys, time);
+    const frame = { ...current, ...transformPatch, time, easing };
+    const keys = [...l.keys.filter(key => Math.abs(key.time - time) >= 0.035), frame].sort((a, b) => a.time - b.time);
+    return { ...l, ...other, keys };
   }));
   const addLayer = (kind: Layer["kind"]) => {
     const id = uid();
@@ -175,20 +202,45 @@ export default function MotionEditor() {
     if (!raw) return setNotice("Belum ada proyek tersimpan");
     try { const p: unknown = JSON.parse(raw); if (!validateProject(p)) throw new Error("format"); setProjectName(p.projectName); setDuration(p.duration); setFps(p.fps); setLayers(p.layers); setSelected(p.layers[0]?.id ?? ""); setNotice("Proyek berhasil dibuka"); } catch { setNotice("File proyek tidak valid"); }
   };
-  const exportVideo = () => {
+  const exportVideo = async () => {
     const canvas = canvasRef.current;
     if (!canvas || !("MediaRecorder" in window)) return setNotice("Ekspor video belum didukung browser ini");
-    const stream = canvas.captureStream(30);
+    const stream = canvas.captureStream(fps);
+    let audioContext: AudioContext | null = null;
+    try {
+      if (audioRefs.current.size && "AudioContext" in window) {
+        audioContext = audioContextRef.current ?? new AudioContext();
+        audioContextRef.current = audioContext;
+        const destination = audioContext.createMediaStreamDestination();
+        audioRefs.current.forEach((audio, id) => {
+          let source = audioSources.current.get(id);
+          if (!source) {
+            source = audioContext!.createMediaElementSource(audio);
+            audioSources.current.set(id, source);
+            source.connect(audioContext!.destination);
+          }
+          source.connect(destination);
+        });
+        destination.stream.getAudioTracks().forEach(track => stream.addTrack(track));
+        await audioContext.resume();
+      }
+    } catch {
+      setNotice("Audio export tidak tersedia pada browser ini; video tetap diekspor tanpa audio");
+    }
     const chunks: BlobPart[] = [];
-    const recorder = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp9") ? "video/webm;codecs=vp9" : "video/webm" });
-    recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus") ? "video/webm;codecs=vp9,opus" : MediaRecorder.isTypeSupported("video/webm;codecs=vp9") ? "video/webm;codecs=vp9" : "video/webm";
+    const recorder = new MediaRecorder(stream, { mimeType: mime });
+    recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
     recorder.onstop = () => {
-      const url = URL.createObjectURL(new Blob(chunks, { type: "video/webm" }));
-      const a = document.createElement("a"); a.href = url; a.download = projectName.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".webm"; a.click();
-      URL.revokeObjectURL(url); setPlaying(false); setNotice("Video berhasil diekspor");
+      const blob = new Blob(chunks, { type: recorder.mimeType || "video/webm" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a"); anchor.href = url; anchor.download = projectName.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".webm"; anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      stream.getTracks().forEach(track => track.stop());
+      setPlaying(false); setNotice("Render WebM selesai · " + fps + " FPS");
     };
-    setTime(0); setPlaying(true); recorder.start();
-    window.setTimeout(() => recorder.stop(), duration * 1000);
+    setTime(0); setPlaying(true); recorder.start(250);
+    window.setTimeout(() => { if (recorder.state !== "inactive") recorder.stop(); }, duration * 1000);
   };
   const importMedia = (file?: File) => {
     if (!file) return;
@@ -260,11 +312,11 @@ export default function MotionEditor() {
             <div className="prop-grid">
               <label className="prop">Mulai (s)<input type="number" min="0" step=".1" value={active.start} onChange={e => update({ start: Math.max(0, +e.target.value) })} /></label>
               <label className="prop">Durasi (s)<input type="number" min=".1" step=".1" value={active.duration} onChange={e => update({ duration: Math.max(.1, +e.target.value) })} /></label>
-              <label className="prop">X<input type="number" value={active.x} onChange={e => update({ x: +e.target.value })} /></label>
-              <label className="prop">Y<input type="number" value={active.y} onChange={e => update({ y: +e.target.value })} /></label>
-              <label className="prop">Scale<input type="number" step=".1" value={active.scale} onChange={e => update({ scale: +e.target.value })} /></label>
-              <label className="prop">Rotation<input type="number" value={active.rotation} onChange={e => update({ rotation: +e.target.value })} /></label>
-              <label className="prop">Opacity<input type="number" min="0" max="1" step=".1" value={active.opacity} onChange={e => update({ opacity: +e.target.value })} /></label>
+              <label className="prop">X<input type="number" value={displayed?.x ?? active.x} onChange={e => update({ x: +e.target.value })} /></label>
+              <label className="prop">Y<input type="number" value={displayed?.y ?? active.y} onChange={e => update({ y: +e.target.value })} /></label>
+              <label className="prop">Scale<input type="number" step=".1" value={displayed?.scale ?? active.scale} onChange={e => update({ scale: +e.target.value })} /></label>
+              <label className="prop">Rotation<input type="number" value={displayed?.rotation ?? active.rotation} onChange={e => update({ rotation: +e.target.value })} /></label>
+              <label className="prop">Opacity<input type="number" min="0" max="1" step=".1" value={displayed?.opacity ?? active.opacity} onChange={e => update({ opacity: +e.target.value })} /></label>
             </div>
             <label className="prop">Interpolasi keyframe<select value={easing} onChange={e => setEasing(e.target.value as Easing)}><option value="linear">Linear</option><option value="ease-in">Ease In</option><option value="ease-out">Ease Out</option><option value="ease-in-out">Ease In Out</option><option value="hold">Hold / Step</option></select></label>
             <button className="key-button" onClick={addKeyframe}>◇ Tambah / perbarui keyframe</button>
