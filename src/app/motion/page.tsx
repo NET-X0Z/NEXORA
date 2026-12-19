@@ -169,14 +169,14 @@ export default function MotionEditor() {
   const endStageDrag = (event: React.PointerEvent<HTMLCanvasElement>) => {
     if (dragRef.current?.pointerId === event.pointerId) dragRef.current = null;
   };
-  const beginClipDrag = (event: React.PointerEvent<HTMLDivElement>, layer: Layer, mode: "move" | "left" | "right") => {
+  const beginClipDrag = (event: React.PointerEvent<HTMLElement>, layer: Layer, mode: "move" | "left" | "right") => {
     event.stopPropagation();
     event.preventDefault();
     setSelected(layer.id);
     clipDragRef.current = { pointerId: event.pointerId, layerId: layer.id, mode, startX: event.clientX, originalStart: layer.start, originalDuration: layer.duration };
     event.currentTarget.setPointerCapture(event.pointerId);
   };
-  const moveClipDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+  const moveClipDrag = (event: React.PointerEvent<HTMLElement>) => {
     const drag = clipDragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const track = event.currentTarget.closest(".track");
@@ -198,7 +198,7 @@ export default function MotionEditor() {
       return { ...layer, duration: Math.round(nextDuration * fps) / fps };
     }));
   };
-  const endClipDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+  const endClipDrag = (event: React.PointerEvent<HTMLElement>) => {
     if (clipDragRef.current?.pointerId === event.pointerId) {
       clipDragRef.current = null;
       setNotice("Posisi clip diperbarui");
