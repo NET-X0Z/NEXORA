@@ -113,10 +113,45 @@ export default function MotionEditor() {
     update({ keys: [...active.keys.filter(k => Math.abs(k.time - time) > .03), key].sort((a,b) => a.time-b.time) });
     setNotice("Keyframe ditambahkan pada " + time.toFixed(2) + "s");
   };
+  const projectData = () => ({ format: "NEXORA-MOTION", version: 2, projectName, duration, fps: 30, width: 360, height: 640, layers });
+
   const saveProject = () => {
-    const data = { version: 1, projectName, duration, layers };
+    const data = projectData();
     localStorage.setItem("nexora-motion-project", JSON.stringify(data));
     setNotice("Proyek tersimpan di perangkat ini");
+  };
+
+  const exportProjectFile = () => {
+    const blob = new Blob([JSON.stringify(projectData(), null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = projectName.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".nexora.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    setNotice("File proyek NEXORA berhasil dibuat");
+  };
+
+  const importProjectFile = (file?: File) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const p = JSON.parse(String(reader.result));
+        if (p.format !== "NEXORA-MOTION" || !Array.isArray(p.layers) || !Number.isFinite(p.duration)) throw new Error("format");
+        const valid = p.layers.every((l: Layer) => typeof l.id === "string" && ["text", "rect", "circle", "image"].includes(l.kind) && Array.isArray(l.keys));
+        if (!valid) throw new Error("layers");
+        setProjectName(typeof p.projectName === "string" ? p.projectName : "Proyek impor");
+        setDuration(Math.max(1, Math.min(60, p.duration)));
+        setLayers(p.layers);
+        setSelected(p.layers[0]?.id ?? "");
+        setTime(0);
+        setNotice("Proyek berhasil diimpor dari file");
+      } catch {
+        setNotice("File tidak valid atau bukan proyek NEXORA MOTION");
+      }
+    };
+    reader.readAsText(file);
   };
   const loadProject = () => {
     const raw = localStorage.getItem("nexora-motion-project");
@@ -154,7 +189,7 @@ export default function MotionEditor() {
       <header className="motion-top">
         <a className="motion-brand" href="../"><span>NXR</span> MOTION</a>
         <div className="motion-project"><input value={projectName} onChange={e => setProjectName(e.target.value)} aria-label="Nama proyek" /><small>PROJECT · LOCAL</small></div>
-        <div className="motion-actions"><button onClick={saveProject}>Simpan</button><button onClick={loadProject}>Buka</button><button className="primary" onClick={exportVideo}>Ekspor video</button></div>
+        <div className="motion-actions"><button onClick={saveProject}>Simpan</button><button onClick={loadProject}>Buka</button><button onClick={exportProjectFile}>Ekspor proyek</button><label className="project-import">Impor proyek<input type="file" accept=".json,.nexora.json,application/json" onChange={e => importProjectFile(e.target.files?.[0])} /></label><button className="primary" onClick={exportVideo}>Ekspor WebM</button></div>
       </header>
       <section className="motion-workspace">
         <aside className="motion-tools">
@@ -202,7 +237,7 @@ export default function MotionEditor() {
         .motion-top{height:68px;border-bottom:1px solid #242938;display:flex;align-items:center;justify-content:space-between;padding:0 22px;gap:18px;background:#0d1018;position:sticky;top:0;z-index:5}
         .motion-brand{font-size:17px;font-weight:800;letter-spacing:1px;white-space:nowrap}.motion-brand span{color:#8d79ff}
         .motion-project{display:flex;flex-direction:column;gap:4px;min-width:130px}.motion-project input{background:transparent;border:0;color:#fff;font-weight:700;width:190px;outline:none}.motion-project small,.panel-label,.stage-heading,.timeline-head small{font-size:9px;letter-spacing:1.4px;color:#858ba0}
-        .motion-actions{display:flex;gap:7px}.motion-actions button,.motion-tools button,.play-controls button{border:1px solid #30364a;background:#171c29;color:#dce1f0;border-radius:7px;padding:9px 12px;font-size:11px}.motion-actions .primary{background:#8d79ff;border-color:#8d79ff;color:#090b12;font-weight:800}
+        .motion-actions{display:flex;gap:7px}.motion-actions button,.project-import,.motion-tools button,.play-controls button{border:1px solid #30364a;background:#171c29;color:#dce1f0;border-radius:7px;padding:9px 12px;font-size:11px}.project-import{display:inline-flex;align-items:center;cursor:pointer;border:1px solid #30364a;background:#171c29;color:#dce1f0;border-radius:7px;padding:9px 12px;font-size:11px}.project-import input{display:none}.motion-actions .primary{background:#8d79ff;border-color:#8d79ff;color:#090b12;font-weight:800}
         .motion-workspace{display:grid;grid-template-columns:145px minmax(280px,1fr) 225px;gap:15px;padding:18px;max-width:1440px;margin:auto}
         .motion-tools,.motion-properties{background:#10141e;border:1px solid #242a3a;border-radius:10px;padding:14px;min-height:300px}
         .motion-tools button,.tool-upload{display:flex;align-items:center;gap:11px;width:100%;margin-top:12px;text-align:left}.motion-tools button:first-letter{color:#9b8bff}.motion-tools button span,.tool-upload span{color:#dce1f0}
