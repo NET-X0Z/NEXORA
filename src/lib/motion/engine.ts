@@ -25,6 +25,11 @@ export type MotionLayer = MotionTransform & {
   duration: number;
   imageUrl?: string;
   mediaUrl?: string;
+  width?: number;
+  height?: number;
+  fontSize?: number;
+  blur?: number;
+  blendMode?: GlobalCompositeOperation;
   keys: MotionKeyframe[];
 };
 
@@ -120,6 +125,10 @@ export function validateProject(value: unknown): value is {
     if (!["text", "rect", "circle", "image", "video", "audio"].includes(String(layer.kind))) return false;
     if (!Array.isArray(layer.keys)) return false;
     if (typeof layer.start !== "number" || typeof layer.duration !== "number" || layer.duration <= 0) return false;
+    for (const field of ["width", "height", "fontSize", "blur"]) {
+      if (layer[field] !== undefined && (typeof layer[field] !== "number" || !Number.isFinite(layer[field] as number))) return false;
+    }
+    if (layer.blendMode !== undefined && typeof layer.blendMode !== "string") return false;
     return layer.keys.every((key) => {
       if (!key || typeof key !== "object") return false;
       const frame = key as Record<string, unknown>;
